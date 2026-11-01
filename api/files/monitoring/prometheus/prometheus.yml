@@ -1,7 +1,7 @@
 alerting:
   alertmanagers:
   - scheme: http
-  - static_configs:
+    static_configs:
     - targets:
       - alertmanager:9093
 global:
@@ -17,42 +17,12 @@ scrape_configs:
   static_configs:
   - targets:
     - localhost:9090
-- job_name: prueba_demo_crane_2024-1
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.24.0.4:8080
-- job_name: ANACHE-2
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - None:8080
-- job_name: ANACHE2-3
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - None:8080
-- job_name: nombredeappp-4
+- job_name: primerapp-1
   scrape_interval: 5s
   static_configs:
   - targets:
     - 172.20.0.3:8080
-- job_name: nombredeappp-1
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.4:8080
-- job_name: miprimerservidorconcrane-1
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: miprimeraappconcrane-1
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: aplicacionconsejos-2
+- job_name: nopublicada-3
   scrape_interval: 5s
   static_configs:
   - targets:
@@ -61,54 +31,4 @@ scrape_configs:
   scrape_interval: 5s
   static_configs:
   - targets:
-    - 172.20.0.3:8080
-- job_name: jicv2026-3
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: aplicacion-1
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: templateone-1
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: con_alertascreadas-6
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: aaapp2-8
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: app1-2
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: appaaw-4
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.4:8080
-- job_name: pruebaimagen-6
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: anache-7
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: primerapp-1
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
+    - 172.20.0.5:8080

@@ -7,3 +7,4 @@ receivers:
   - name: "post-api"
     webhook_configs:
       - url: "http://host.docker.internal:8000/api/v1/monitoring/alert"
+        send_resolved: true

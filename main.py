@@ -21,9 +21,16 @@ from api.routes.docker_hub_routes import dockerHubRouter
 from api.routes.notification_routes import notificationRouter
 from api.routes.group_routes import groupRouter
 from api.routes.task_routes import taskRouter
-from api.config.constants import API_PREFIX, OPA_RBAC_CONFIG_NAME, OPA_RBAC_CONFIG_FILE, OPA_ALERT_RULES_CONFIG_NAME, OPA_ALERT_RULES_CONFIG_FILE
-from api.clients.opa_client import update_policies_file, update_or_create_opa_data
-from api.services.policy_update_service import update_or_create_roles_and_permissions_in_db
+from api.config.constants import (
+    API_PREFIX,
+    OPA_ALERT_RULES_CONFIG_NAME,
+    OPA_ALERT_RULES_CONFIG_FILE,
+)
+from api.clients.opa_client import update_or_create_opa_data
+from api.services.policy_update_service import (
+    update_opa_policies_from_db,
+    update_or_create_roles_and_permissions_in_db,
+)
 from api.services.rule_service import start_rules
 from api.services.monitoring_service import start_monitoring
 from api.services.background_tasks import start_stats_collection, stop_stats_collection
@@ -111,7 +118,6 @@ async def startup_event():
     await start_rules()
     await start_monitoring()
     await start_stats_collection()
-    update_policies_file(OPA_RBAC_CONFIG_NAME, OPA_RBAC_CONFIG_FILE, True)
     # se va a ir esto me parece porque ya lo tenemos en base de datos
     data = json.load(open(OPA_ALERT_RULES_CONFIG_FILE, encoding='utf-8'))
     update_or_create_opa_data(data, OPA_ALERT_RULES_CONFIG_NAME)
@@ -119,6 +125,7 @@ async def startup_event():
     # Populate firing_actions and scenarios in the database
     db = SessionLocal()
     try:
+        update_opa_policies_from_db(db)
         populate_firing_actions(db)
         populate_scenarios(db)
         # Sync custom alerts from database to Prometheus on startup

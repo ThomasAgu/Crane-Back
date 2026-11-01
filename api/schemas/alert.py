@@ -9,6 +9,7 @@ class GroupLabels(BaseModel):
 
 class CommonLabels(BaseModel):
     alertname: Optional[str] = None
+    app_id: Optional[int] = None
     code: Optional[str] = None
     entrypoint: Optional[str] = None
     instance: Optional[str] = None
@@ -55,5 +56,5 @@ class CustomAlert(BaseModel):
     severity: str
     summary: str
     description: str
-    firing_action: str
-    resolved_action: str
+    firing_action: str = "do_nothing"
+    resolved_action: str = "do_nothing"

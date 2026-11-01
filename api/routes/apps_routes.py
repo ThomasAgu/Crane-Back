@@ -16,7 +16,7 @@ async def get(db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
     return apps
 
 
-@appRouter.post("/", tags=["Apps"], description="Create a new app")
+@appRouter.post("/", tags=["Apps"], description="Create a new app and return its startup status", response_model_exclude_none=True)
 async def create(app: App, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
     appExist = await CraneService.get_app_by_name_and_user_id(db, app.name, db_user.id)
     if appExist:
@@ -26,7 +26,7 @@ async def create(app: App, db_user=Depends(verify_jwt), db: Session = Depends(ge
     return app
 
 
-@appRouter.patch("/{app_id}", tags=["Apps"], description="Update an app")
+@appRouter.patch("/{app_id}", tags=["Apps"], description="Update an app and return its startup status", response_model_exclude_none=True)
 async def update(app_id: str, app: App, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
     app = await CraneService.update(db, app_id, app, db_user.id)
     return app

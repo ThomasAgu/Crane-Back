@@ -1,3 +1,0 @@
-Hello from mounted file!
-
-If you can read this, the volume mounting works.

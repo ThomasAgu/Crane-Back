@@ -69,9 +69,20 @@ def create(db: Session, user_app: schemas.AppCreate):
     db.refresh(db_app)
     return db_app
 
+
+def _serialize_json_list(value, field_name: str):
+    if isinstance(value, str):
+        value = json.loads(value)
+    if value is None:
+        value = []
+    if not isinstance(value, list):
+        raise ValueError(f"{field_name} must be a JSON array")
+    return value
+
+
 def update(db: Session, app: schemas.App):
     ''' Update app '''
-    services = app.services or []
+    services = _serialize_json_list(app.services, "services")
     clean_services = [
         service.model_dump() if hasattr(service, 'model_dump')
         else service.dict() if hasattr(service, 'dict')
@@ -79,7 +90,7 @@ def update(db: Session, app: schemas.App):
         for service in services
     ]
     app.services = json.dumps(clean_services)
-    app.hosts = json.dumps(app.hosts or [])
+    app.hosts = json.dumps(_serialize_json_list(app.hosts, "hosts"))
     if not isinstance(app.environment, str):
         app.environment = json.dumps(app.environment or {})
 

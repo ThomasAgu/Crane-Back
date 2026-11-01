@@ -1,6 +1,7 @@
 ''' This module contains the services for managing alerts '''
 from typing import Any, Dict
 import json
+import logging
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from api.schemas.alert import AlertNotification
@@ -12,43 +13,70 @@ import api.db.crud.alert_history_crud as AlertHistoryCrud
 from api.config.constants import OPA_ALERT_RULES_CONFIG_NAME
 from api.services.crane_service import start, scale
 from api.services.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
-from api.db.models import AppPolicy, CustomAlert
+from api.db.models import Action, AppPolicy, CustomAlert
+
+
+logger = logging.getLogger("api-log")
 
 
 async def manage_alert(db: Session, data: Dict[Any, Any]):
-    notification = AlertNotification.parse_obj(data)
+    notification = AlertNotification.model_validate(data)
     alert_name = notification.groupLabels.alertname
-    status = notification.status
 
     opa_config = get_opa_raw_data(OPA_ALERT_RULES_CONFIG_NAME).get('result', {})
-    global_function_name = opa_config.get(alert_name, {}).get(status)
 
     for alert in notification.alerts:
+        status = alert.status or notification.status
         app_id, app = await get_app_context(db, alert)
         if not app:
+            logger.warning(
+                "Skipping alert %s: could not find app for labels %s",
+                alert_name,
+                alert.labels.model_dump(exclude_none=True),
+            )
             continue
+
+        global_function_name = opa_config.get(alert_name, {}).get(status)
 
         # Log alert to history
         custom_alert = (db.query(CustomAlert)
                         .filter(CustomAlert.app_id == app_id, 
                                 CustomAlert.alert == alert_name)
                         .first())
-        
-        AlertHistoryCrud.create(
+
+        history_record, state_changed = AlertHistoryCrud.record_alert_state(
             db,
             app_id=app_id,
             alert_id=custom_alert.id if custom_alert else None,
             alert_name=alert_name,
             status=status,
-            severity=alert.labels.severity if hasattr(alert.labels, 'severity') else None,
-            summary=alert.annotations.summary if hasattr(alert.annotations, 'summary') else None,
-            description=alert.annotations.description if hasattr(alert.annotations, 'description') else None,
-            labels=json.dumps(dict(alert.labels)) if alert.labels else None
+            severity=alert.labels.severity,
+            summary=alert.annotations.summary if alert.annotations else None,
+            description=alert.annotations.description if alert.annotations else None,
+            labels=json.dumps(alert.labels.model_dump(exclude_none=True)),
+            fingerprint=alert.fingerprint,
         )
+        logger.info(
+            "Alert history %s for %s (%s) on app %s, fingerprint=%s",
+            "transitioned" if state_changed else "unchanged",
+            alert_name,
+            status,
+            app_id,
+            alert.fingerprint,
+        )
+
+        if not state_changed:
+            continue
 
         function_name = None
 
-        if global_function_name:
+        if custom_alert:
+            function_name = (
+                custom_alert.firing_action
+                if status == "firing"
+                else custom_alert.resolved_action
+            )
+        elif global_function_name:
             function_name = global_function_name
         else:
             policy = (db.query(AppPolicy)
@@ -61,10 +89,38 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
                 function_name = policy.firing_action if status == "firing" else policy.resolved_action
 
         action = globals().get(function_name)
-        if action:
-            await action(db, app)
+        if callable(action):
+            logger.info(
+                "Executing alert action %s for alert %s (%s) on app %s",
+                function_name,
+                alert_name,
+                status,
+                app_id,
+            )
+            try:
+                await action(db, app)
+            except Exception:
+                logger.exception(
+                    "Alert action %s failed for alert %s on app %s",
+                    function_name,
+                    alert_name,
+                    app_id,
+                )
+                raise
+            logger.info(
+                "Completed alert action %s for alert %s on app %s",
+                function_name,
+                alert_name,
+                app_id,
+            )
         else:
-            print(f"Acción {function_name} no encontrada o no permitida.")
+            logger.warning(
+                "No valid action configured for alert %s (%s) on app %s: %s",
+                alert_name,
+                status,
+                app_id,
+                function_name,
+            )
 
     return {"message": "Alerts processed"}
 
@@ -74,7 +130,23 @@ async def get_alerts(db, app_id):
     custom_alerts = AlertCrud.get_by_app_id(db, app_id)
     return custom_alerts
 
+
+def validate_alert_actions(db: Session, alert):
+    action_names = {alert.firing_action, alert.resolved_action}
+    configured_actions = {
+        action.name
+        for action in db.query(Action).filter(Action.name.in_(action_names)).all()
+    }
+    for action_name in action_names:
+        if action_name not in configured_actions or not callable(globals().get(action_name)):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Alert action '{action_name}' is not available",
+            )
+
+
 async def create(db, app_id, alert, sync_prometheus=True):
+    validate_alert_actions(db, alert)
     new_alert = AlertCrud.create(db, app_id, alert)
     AppPolicyCrud.create(db, app_id, new_alert, alert)
     if sync_prometheus:
@@ -85,17 +157,27 @@ async def create(db, app_id, alert, sync_prometheus=True):
 async def update(db, app_id, alert, alert_id):
     ''' Update a Custom alert '''
     custom_alert = AlertCrud.get_by_id(db, alert_id)
-    if not custom_alert:
+    if not custom_alert or custom_alert.app_id != app_id:
         raise HTTPException(status_code=404, detail="Alert not found")
 
+    alert = alert.model_copy(update={
+        "firing_action": (
+            alert.firing_action
+            if "firing_action" in alert.model_fields_set
+            else custom_alert.firing_action
+        ),
+        "resolved_action": (
+            alert.resolved_action
+            if "resolved_action" in alert.model_fields_set
+            else custom_alert.resolved_action
+        ),
+    })
+    validate_alert_actions(db, alert)
     AlertCrud.update(db, custom_alert, alert)
 
     app_policy = AppPolicyCrud.get_by_app_id_and_alert_id(db, app_id, alert_id)
-    if not app_policy:
-        raise HTTPException(status_code=404, detail="Policy not found")
-
-    AppPolicyCrud.update(db, app_policy, alert)
-    db.commit()
+    if app_policy:
+        AppPolicyCrud.update(db, app_policy, alert)
 
     # Sync all custom alerts to Prometheus rules file
     await sync_alerts_to_prometheus(db)
@@ -114,12 +196,18 @@ async def delete(db, app_id, alert_id):
         
 async def get_app_context(db: Session, alert):
     """ Centraliza la extracción de la app """
-    try:
-        app_id = alert.labels.job.split("-")[-1]
-        app = AppCrud.get_by_id(db, app_id, None)
-        return app_id, app
-    except (IndexError, AttributeError):
+    app_id = alert.labels.app_id
+    if app_id is None:
+        job = alert.labels.job
+        job_id = job.rsplit("-", 1)[-1] if job else None
+        if not job_id or not job_id.isdigit():
+            return None, None
+        app_id = int(job_id)
+
+    app = AppCrud.get_by_id(db, app_id, None)
+    if not app:
         return None, None
+    return app_id, app
 
 async def start_app(db, app):
     '''Start app if not force stopped'''

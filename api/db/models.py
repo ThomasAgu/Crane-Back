@@ -1,6 +1,7 @@
 ''' This module defines the database models '''
+import json
 from datetime import datetime
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, DateTime
+from sqlalchemy import Boolean, Column, ForeignKey, Index, Integer, String, Text, DateTime, text
 from sqlalchemy.orm import relationship
 from sqlalchemy import event
 
@@ -102,6 +103,56 @@ class App(Base):
         cascade="all, delete-orphan"
     )
 
+    startup_log = relationship(
+        "AppLogMessage",
+        back_populates="app",
+        cascade="all, delete-orphan",
+    )
+
+
+def _json_default(value):
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    if hasattr(value, "dict"):
+        return value.dict()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
+@event.listens_for(App, "before_insert")
+@event.listens_for(App, "before_update")
+def _serialize_app_json_fields(mapper, connection, app):
+    for field in ("services", "hosts"):
+        value = getattr(app, field)
+        if isinstance(value, list):
+            setattr(app, field, json.dumps(value, default=_json_default))
+
+
+class AppLogMessage(Base):
+    '''Stores the latest startup check results for an application.'''
+    __tablename__ = "app_log_messages"
+    __table_args__ = (
+        Index(
+            "uq_app_log_messages_rejected_app_id",
+            "app_id",
+            unique=True,
+            sqlite_where=text("status = 'rejected'"),
+        ),
+        Index(
+            "uq_app_log_messages_non_rejected_app_id",
+            "app_id",
+            unique=True,
+            sqlite_where=text("status != 'rejected'"),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    app_id = Column(Integer, ForeignKey("apps.id"), nullable=False)
+    status = Column(String, nullable=False)
+    message = Column(Text, nullable=False)
+    checked_at = Column(DateTime, nullable=False, default=datetime.now, onupdate=datetime.now)
+
+    app = relationship("App", back_populates="startup_log")
+
 
 class Permission(Base):
     ''' This class defines the permission model '''
@@ -179,6 +230,8 @@ class CustomAlert(Base):
     severity = Column(String, nullable=False)
     summary = Column(Text, nullable=False)
     description = Column(Text, nullable=False)
+    firing_action = Column(String, nullable=False, default="do_nothing")
+    resolved_action = Column(String, nullable=False, default="do_nothing")
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, onupdate=datetime.now)
     deleted_at = Column(String, index=True)
@@ -247,6 +300,7 @@ class AlertHistory(Base):
     severity = Column(String, nullable=True)
     summary = Column(Text, nullable=True)
     description = Column(Text, nullable=True)
+    fingerprint = Column(String, nullable=True, index=True)
     labels = Column(Text, nullable=True)  # JSON string of labels
     created_at = Column(DateTime, default=datetime.now, index=True)
     updated_at = Column(DateTime, onupdate=datetime.now)

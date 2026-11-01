@@ -1,13 +1,14 @@
 ''' This module contains CRUD operations for alert history '''
 from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy import desc, func, or_
 from api.db import models
 
 
 def create(db: Session, app_id: int, alert_name: str, status: str, 
            alert_id: int = None, severity: str = None, 
-           summary: str = None, description: str = None, labels: str = None):
+           summary: str = None, description: str = None, labels: str = None,
+           fingerprint: str = None):
     ''' Create a new alert history record '''
     db_alert_history = models.AlertHistory(
         app_id=app_id,
@@ -17,12 +18,86 @@ def create(db: Session, app_id: int, alert_name: str, status: str,
         severity=severity,
         summary=summary,
         description=description,
+        fingerprint=fingerprint,
         labels=labels
     )
     db.add(db_alert_history)
     db.commit()
     db.refresh(db_alert_history)
     return db_alert_history
+
+
+def record_alert_state(
+    db: Session,
+    app_id: int,
+    alert_name: str,
+    status: str,
+    alert_id: int = None,
+    severity: str = None,
+    summary: str = None,
+    description: str = None,
+    labels: str = None,
+    fingerprint: str = None,
+):
+    """Persist alert state changes once per fingerprint and lifecycle transition."""
+    matching = db.query(models.AlertHistory).filter(
+        models.AlertHistory.app_id == app_id,
+        models.AlertHistory.alert_name == alert_name,
+        models.AlertHistory.fingerprint == fingerprint
+        if fingerprint is not None
+        else models.AlertHistory.fingerprint.is_(None),
+    )
+    if alert_id is None:
+        matching = matching.filter(models.AlertHistory.alert_id.is_(None))
+    else:
+        matching = matching.filter(models.AlertHistory.alert_id == alert_id)
+
+    latest = matching.order_by(desc(models.AlertHistory.id)).first()
+
+    if latest is None and fingerprint is not None:
+        latest = (
+            db.query(models.AlertHistory)
+            .filter(
+                models.AlertHistory.app_id == app_id,
+                models.AlertHistory.alert_name == alert_name,
+                models.AlertHistory.alert_id == alert_id
+                if alert_id is not None
+                else models.AlertHistory.alert_id.is_(None),
+                models.AlertHistory.fingerprint.is_(None),
+            )
+            .order_by(desc(models.AlertHistory.id))
+            .first()
+        )
+
+    if latest is not None and not (
+        latest.status == "resolved" and status == "firing"
+    ):
+        state_changed = latest.status != status
+        latest.status = status
+        latest.severity = severity
+        latest.summary = summary
+        latest.description = description
+        latest.fingerprint = fingerprint
+        latest.labels = labels
+        db.commit()
+        db.refresh(latest)
+        return latest, state_changed
+
+    return (
+        create(
+            db,
+            app_id=app_id,
+            alert_id=alert_id,
+            alert_name=alert_name,
+            status=status,
+            severity=severity,
+            summary=summary,
+            description=description,
+            labels=labels,
+            fingerprint=fingerprint,
+        ),
+        True,
+    )
 
 
 def get_alerts_by_time_range(db: Session, app_id: int, hours: int):
@@ -32,9 +107,15 @@ def get_alerts_by_time_range(db: Session, app_id: int, hours: int):
         db.query(models.AlertHistory)
         .filter(
             models.AlertHistory.app_id == app_id,
-            models.AlertHistory.created_at >= start_time
+            or_(
+                models.AlertHistory.created_at >= start_time,
+                models.AlertHistory.updated_at >= start_time,
+            ),
         )
-        .order_by(desc(models.AlertHistory.created_at))
+        .order_by(desc(func.coalesce(
+            models.AlertHistory.updated_at,
+            models.AlertHistory.created_at,
+        )))
         .all()
     )
     return alerts
@@ -73,24 +154,22 @@ def get_alerts_by_status(db: Session, app_id: int, status: str, hours: int):
 
 def get_active_alerts(db: Session, app_id: int):
     ''' Get currently active (firing) alerts for an app '''
-    # Get the latest status for each alert_name
     subquery = (
         db.query(
-            models.AlertHistory.alert_name,
-            desc(models.AlertHistory.created_at).label('latest_date')
+            func.max(models.AlertHistory.id).label("latest_id")
         )
         .filter(models.AlertHistory.app_id == app_id)
-        .group_by(models.AlertHistory.alert_name)
+        .group_by(
+            models.AlertHistory.app_id,
+            models.AlertHistory.alert_name,
+            models.AlertHistory.fingerprint,
+        )
         .subquery()
     )
     
     active_alerts = (
         db.query(models.AlertHistory)
-        .join(
-            subquery,
-            (models.AlertHistory.alert_name == subquery.c.alert_name) &
-            (models.AlertHistory.created_at == subquery.c.latest_date)
-        )
+        .join(subquery, models.AlertHistory.id == subquery.c.latest_id)
         .filter(
             models.AlertHistory.app_id == app_id,
             models.AlertHistory.status == 'firing'

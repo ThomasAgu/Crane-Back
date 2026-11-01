@@ -121,12 +121,20 @@ async def approve_repository_item(repository_item_id: int, db: Session = Depends
 @repositoryRouter.post(
     "/{repository_item_id}/reject",
     tags=["Repository Items"],
-    description="Reject a repository item",
+    description="Reject a repository item with a message",
     response_model_exclude_none=True,
     dependencies=[Depends(verify_jwt)]
 )
-async def reject_repository_item(repository_item_id: int, db: Session = Depends(get_db)):
-    return await RepositoryItemService.reject_repository_item(db, repository_item_id)
+async def reject_repository_item(
+    repository_item_id: int,
+    rejection: repository_item.RepositoryItemReject,
+    db: Session = Depends(get_db)
+):
+    return await RepositoryItemService.reject_repository_item(
+        db,
+        repository_item_id,
+        rejection.message
+    )
 
 @repositoryRouter.delete(
     "/{repository_item_id}",
@@ -135,5 +143,13 @@ async def reject_repository_item(repository_item_id: int, db: Session = Depends(
     response_model_exclude_none=True,
     dependencies=[Depends(verify_jwt)]
 )
-async def delete_repository_item(repository_item_id: int, db: Session = Depends(get_db)):
-    return await RepositoryItemService.delete_repository_item(db, repository_item_id)
+async def delete_repository_item(
+    repository_item_id: int,
+    db_user=Depends(verify_jwt),
+    db: Session = Depends(get_db)
+):
+    return await RepositoryItemService.delete_repository_item(
+        db,
+        repository_item_id,
+        db_user.id
+    )

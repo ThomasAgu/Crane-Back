@@ -149,28 +149,36 @@ def create(db, name: str, description: str, services: str, app_id: int, user_id:
     db.refresh(db_repository_item)
     return db_repository_item
 
-def approve(db, repository_item_id: int):
+def approve(db, repository_item_id: int, commit: bool = True):
     ''' Approve a repository item by ID '''
     repository_item = get_by_id(db, repository_item_id)
     if repository_item:
         repository_item.state = 'approved'
-        db.commit()
-        db.refresh(repository_item)
+        if commit:
+            db.commit()
+            db.refresh(repository_item)
     return repository_item
 
-def reject(db, repository_item_id: int):
+def reject(db, repository_item_id: int, commit: bool = True):
     ''' Reject a repository item by ID '''
     repository_item = get_by_id(db, repository_item_id)
     if repository_item:
         repository_item.state = 'rejected'
-        db.commit()
-        db.refresh(repository_item)
+        if commit:
+            db.commit()
+            db.refresh(repository_item)
     return repository_item
 
 def delete(db, repository_item_id: int):
-    ''' Delete a repository item by ID '''
+    ''' Delete a repository item and its related votes and favourites. '''
     repository_item = get_by_id(db, repository_item_id)
     if repository_item:
+        db.query(models.Vote).filter(
+            models.Vote.repository_item_id == repository_item_id
+        ).delete(synchronize_session=False)
+        db.query(models.Favourite).filter(
+            models.Favourite.repository_item_id == repository_item_id
+        ).delete(synchronize_session=False)
         db.delete(repository_item)
         db.commit()
     return repository_item

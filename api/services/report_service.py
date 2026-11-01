@@ -108,7 +108,7 @@ async def get_alert_history_report(db: Session, app_id: int, time_range: str = '
             'summary': alert.summary,
             'description': alert.description,
             'labels': json.loads(alert.labels) if alert.labels else {},
-            'timestamp': alert.created_at.isoformat()
+            'timestamp': (alert.updated_at or alert.created_at).isoformat()
         })
         
         if alert.status == 'firing':

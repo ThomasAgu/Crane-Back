@@ -58,12 +58,14 @@ class App(BaseModel):
 
 class AppDocker(App):
     ''' This class defines the app schema with docker dynamic fields '''
+    operation_feedback: List[Dict[str, Any]] = Field(default_factory=list)
     docker: Optional[list] = None
     ip: Optional[str] = None
     ports: Optional[dict] = None
     status: Optional[str] = None
     host_links: List[Dict[str, Any]] = Field(default_factory=list)
     traefik: Optional[Dict[str, Any]] = None
+    startup_status: Optional[Dict[str, Any]] = None
 
 
 class ProxyRoute(BaseModel):

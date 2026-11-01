@@ -13,6 +13,7 @@ role_permissions := {
         {"action": "GET", "object": "PERMISSIONS", "description": "Consultar la lista de permisos del sistema"},
         {"action": "POST", "object": "PERMISSIONS", "description": "Crear o asignar nuevos permisos"},
         {"action": "GET", "object": "REPOSITORYMODERATOR", "description": "Consultar opciones y herramientas de moderación del repositorio"},
+        {"action": "DELETE", "object": "REPOSITORY", "description": "Eliminar un repositorio"},
         {"action": "GET", "object": "GROUPS", "description": "Consultar grupos de estudiantes o cursos"},
         {"action": "DELETE", "object": "GROUPS", "description": "Eliminar grupos de trabajo creados"},
         {"action": "POST", "object": "GROUPS", "description": "Crear nuevos grupos de trabajo para estudiantes"},
@@ -22,6 +23,7 @@ role_permissions := {
     ],
     "OPERATOR": [
         {"action": "GET", "object": "REPOSITORYMODERATOR", "description": "Consultar opciones y herramientas de moderación del repositorio"},
+        {"action": "DELETE", "object": "REPOSITORY", "description": "Eliminar un repositorio"},
     ],
     "PROFESSOR": [
         {"action": "GET", "object": "GROUPS", "description": "Consultar grupos de estudiantes o cursos"},
@@ -41,6 +43,7 @@ role_permissions := {
         {"action": "GET", "object": "REPOSITORY", "description": "Consultar o explorar archivos en el repositorio"},
         {"action": "POST", "object": "REPOSITORY", "description": "Subir o publicar nuevos archivos al repositorio"},
         {"action": "PATCH", "object": "REPOSITORY", "description": "Modificar o actualizar archivos propios en el repositorio"},
+        {"action": "DELETE", "object": "REPOSITORY", "description": "Eliminar un repositorio"},
         {"action": "GET", "object": "OPA", "description": "Consultar políticas de evaluación u OPA aplicables"},
         {"action": "POST", "object": "OPA", "description": "Enviar datos para verificación de políticas en OPA"},
         {"action": "PATCH", "object": "OPA", "description": "Modificar entradas/datos de evaluación en OPA"},

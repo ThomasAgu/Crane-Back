@@ -5,6 +5,7 @@ import api.db.crud.vote_crud as voteCrud
 import api.db.crud.favourite_crud as favouriteCrud
 import api.db.schemas as schemas
 import api.db.crud.notification_crud as notificationCrud
+import api.db.crud.app_log_message_crud as appLogMessageCrud
 import api.db.models as models
 from fastapi import HTTPException
 
@@ -95,7 +96,7 @@ async def create_repository_item(db, name: str, description: str, services: str,
             detail="Este proyecto ya está registrado en el repositorio; debes solicitar una actualización."
         )
     repository_item = repositoryItemCrud.create(db, name, description, services, app_id, user_id)
-    '''Add a notification for the owner of the repository item when the repository item is pending to approve'''
+
     notification_data = schemas.NotificationCreate(
         user_id=repository_item.user_id,
         name=f"Your repository item '{repository_item.name}' is pending approval!",
@@ -119,6 +120,9 @@ async def update_repository_item(db, name: str, description: str, services: str,
             status_code=409,
             detail="Ya existe una actualización pendiente de aprobación para este proyecto."
         )
+
+    ## Remove from app log messages any previous messages for this app_id, since a new repository item has been created
+    appLogMessageCrud.delete_by_app_id_and_status(db, app_id, "rejected", commit=False)
         
     # 2. Preparar los datos actualizados. 
     updated_data = {
@@ -144,7 +148,22 @@ async def update_repository_item(db, name: str, description: str, services: str,
 
 async def approve_repository_item(db, repository_item_id: int):
     ''' Approve a repository item '''
-    repository_item = repositoryItemCrud.approve(db, repository_item_id)
+    repository_item = repositoryItemCrud.approve(
+        db,
+        repository_item_id,
+        commit=False
+    )
+    if not repository_item:
+        raise HTTPException(status_code=404, detail="Repository item not found")
+
+    appLogMessageCrud.delete_by_app_id(
+        db,
+        repository_item.app_id,
+        commit=False
+    )
+    db.commit()
+    db.refresh(repository_item)
+
     '''Add a notification for the owner of the repository item when the repository item is approved'''
     notification_data = schemas.NotificationCreate(
         user_id=repository_item.user_id,
@@ -154,19 +173,53 @@ async def approve_repository_item(db, repository_item_id: int):
     notificationCrud.create(db, notification=notification_data)
     return repository_item
 
-async def reject_repository_item(db, repository_item_id: int):
-    ''' Reject a repository item '''
-    repository_item = repositoryItemCrud.reject(db, repository_item_id)
+async def reject_repository_item(db, repository_item_id: int, message: str):
+    ''' Reject a repository item and record the rejection message. '''
+    repository_item = repositoryItemCrud.reject(
+        db,
+        repository_item_id,
+        commit=False
+    )
+    if not repository_item:
+        raise HTTPException(status_code=404, detail="Repository item not found")
+
+    appLogMessageCrud.upsert(
+        db,
+        repository_item.app_id,
+        "rejected",
+        message,
+        commit=False
+    )
+    db.commit()
+    db.refresh(repository_item)
+
     '''Add a notification for the owner of the repository item when the repository item is rejected'''
     notification_data = schemas.NotificationCreate(
         user_id=repository_item.user_id,
         name=f"Your repository item '{repository_item.name}' has been rejected!",
-        description=f"Your repository item '{repository_item.name}' has been rejected!"
+        description=message
     )
     notificationCrud.create(db, notification=notification_data)
     return repository_item
 
-async def delete_repository_item(db, repository_item_id: int):
-    ''' Delete a repository item '''
+async def delete_repository_item(db, repository_item_id: int, user_id: int):
+    ''' Delete a repository item when requested by its owner or a moderator. '''
+    repository_item = repositoryItemCrud.get_by_id(db, repository_item_id)
+    if not repository_item:
+        raise HTTPException(status_code=404, detail="Repository item not found")
+
+    roles = (
+        db.query(models.Role)
+        .join(models.UserRole, models.UserRole.role_id == models.Role.id)
+        .filter(models.UserRole.user_id == user_id)
+        .all()
+    )
+    can_moderate = any(
+        role.name and role.name.upper() in {"ADMIN", "OPERATOR"}
+        for role in roles
+    )
+    if repository_item.user_id != user_id and not can_moderate:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
     repository_item = repositoryItemCrud.delete(db, repository_item_id)
     return repository_item

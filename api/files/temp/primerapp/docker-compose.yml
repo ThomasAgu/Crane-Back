@@ -4,17 +4,22 @@ networks:
     external: true
 services:
   service:
-    image: node
+    environment:
+      MYSQL_DATABASE: mydb
+      MYSQL_PASSWORD: userpass
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_USER: user
+    image: mysql
     labels:
     - a.label.name=primerapp
     - traefik.http.routers.primerapp-service.rule=Host(`primerapp-service.docker.localhost`)
     networks:
     - crane-net
     ports:
-    - '3000'
+    - '3306'
     restart: unless-stopped
     volumes:
-    - /:/app
+    - /:/var/lib/mysql
     working_dir: /app
   traefik-proxy:
     command:

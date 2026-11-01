@@ -17,7 +17,9 @@ def create(db, app_id, alert):
             for_time=alert.for_time,
             severity=alert.severity,
             summary=alert.summary,
-            description=alert.description
+            description=alert.description,
+            firing_action=alert.firing_action,
+            resolved_action=alert.resolved_action,
   )
 
   db.add(new_alert)
@@ -45,6 +47,8 @@ def update(
   custom_alert.severity = alert.severity
   custom_alert.summary = alert.summary
   custom_alert.description = alert.description
+  custom_alert.firing_action = alert.firing_action
+  custom_alert.resolved_action = alert.resolved_action
   
   db.commit()
   db.refresh(custom_alert)

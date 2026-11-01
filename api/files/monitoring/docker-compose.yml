@@ -11,6 +11,7 @@ services:
       - "host.docker.internal:host-gateway"
     image: prom/prometheus:latest
     container_name: prometheus
+    user: "999:65534"
     volumes:
       - ./prometheus/:/etc/prometheus/
       - prometheus_data:/prometheus
