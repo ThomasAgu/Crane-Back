@@ -17,18 +17,8 @@ scrape_configs:
   static_configs:
   - targets:
     - localhost:9090
-- job_name: primerapp-1
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.3:8080
-- job_name: nopublicada-3
-  scrape_interval: 5s
-  static_configs:
-  - targets:
-    - 172.20.0.4:8080
 - job_name: app1-1
   scrape_interval: 5s
   static_configs:
   - targets:
-    - 172.20.0.5:8080
+    - 172.20.0.4:8080

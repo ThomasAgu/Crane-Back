@@ -19,13 +19,91 @@ from api.db.models import Action, AppPolicy, CustomAlert
 logger = logging.getLogger("api-log")
 
 
+def _resolve_alert_action(db, app_id, alert_name, status, opa_config):
+    custom_alert = (
+        db.query(CustomAlert)
+        .filter(
+            CustomAlert.app_id == app_id,
+            CustomAlert.alert == alert_name,
+        )
+        .first()
+    )
+    if custom_alert:
+        action_name = (
+            custom_alert.firing_action
+            if status == "firing"
+            else custom_alert.resolved_action
+        )
+        return custom_alert, action_name
+
+    action_name = opa_config.get(alert_name, {}).get(status)
+    if action_name:
+        return None, action_name
+
+    policy = (
+        db.query(AppPolicy)
+        .join(CustomAlert)
+        .filter(
+            CustomAlert.app_id == app_id,
+            CustomAlert.alert == alert_name,
+        )
+        .first()
+    )
+    if policy:
+        action_name = (
+            policy.firing_action if status == "firing" else policy.resolved_action
+        )
+    return None, action_name
+
+
+async def _execute_alert_action(action_name, db, app, alert_name, status, app_id):
+    action = globals().get(action_name)
+    if not callable(action):
+        logger.warning(
+            "No valid action configured for alert %s (%s) on app %s: %s",
+            alert_name,
+            status,
+            app_id,
+            action_name,
+        )
+        return
+
+    logger.info(
+        "Executing alert action %s for alert %s (%s) on app %s",
+        action_name,
+        alert_name,
+        status,
+        app_id,
+    )
+    try:
+        await action(db, app)
+    except Exception:
+        logger.exception(
+            "Alert action %s failed for alert %s on app %s",
+            action_name,
+            alert_name,
+            app_id,
+        )
+        raise
+    logger.info(
+        "Completed alert action %s for alert %s (%s) on app %s",
+        action_name,
+        alert_name,
+        status,
+        app_id,
+    )
+
+
 async def manage_alert(db: Session, data: Dict[Any, Any]):
     notification = AlertNotification.model_validate(data)
-    alert_name = notification.groupLabels.alertname
-
     opa_config = get_opa_raw_data(OPA_ALERT_RULES_CONFIG_NAME).get('result', {})
+    alert_contexts = {}
 
     for alert in notification.alerts:
+        alert_name = alert.labels.alertname or notification.groupLabels.alertname
+        if not alert_name:
+            logger.warning("Skipping alert without an alert name")
+            continue
         status = alert.status or notification.status
         app_id, app = await get_app_context(db, alert)
         if not app:
@@ -36,15 +114,22 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
             )
             continue
 
-        global_function_name = opa_config.get(alert_name, {}).get(status)
+        custom_alert, action_name = _resolve_alert_action(
+            db, app_id, alert_name, status, opa_config
+        )
+        alert_key = (app_id, alert_name, custom_alert.id if custom_alert else None)
+        if alert_key not in alert_contexts:
+            alert_contexts[alert_key] = {
+                "app": app,
+                "was_firing": AlertHistoryCrud.has_active_alert_instances(
+                    db,
+                    app_id=app_id,
+                    alert_name=alert_name,
+                    alert_id=custom_alert.id if custom_alert else None,
+                ),
+            }
 
-        # Log alert to history
-        custom_alert = (db.query(CustomAlert)
-                        .filter(CustomAlert.app_id == app_id, 
-                                CustomAlert.alert == alert_name)
-                        .first())
-
-        history_record, state_changed = AlertHistoryCrud.record_alert_state(
+        _, state_changed = AlertHistoryCrud.record_alert_state(
             db,
             app_id=app_id,
             alert_id=custom_alert.id if custom_alert else None,
@@ -56,71 +141,45 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
             labels=json.dumps(alert.labels.model_dump(exclude_none=True)),
             fingerprint=alert.fingerprint,
         )
+        if not state_changed:
+            logger.debug(
+                "Ignoring repeated alert notification for %s (%s) on app %s, "
+                "instance=%s, fingerprint=%s",
+                alert_name,
+                status,
+                app_id,
+                alert.labels.instance,
+                alert.fingerprint,
+            )
+            continue
+
         logger.info(
-            "Alert history %s for %s (%s) on app %s, fingerprint=%s",
-            "transitioned" if state_changed else "unchanged",
-            alert_name,
+            "Recorded alert state %s for %s on app %s, instance=%s, "
+            "fingerprint=%s",
             status,
+            alert_name,
             app_id,
+            alert.labels.instance,
             alert.fingerprint,
         )
 
-        if not state_changed:
+    for (app_id, alert_name, alert_id), context in alert_contexts.items():
+        is_firing = AlertHistoryCrud.has_active_alert_instances(
+            db,
+            app_id=app_id,
+            alert_name=alert_name,
+            alert_id=alert_id,
+        )
+        if context["was_firing"] == is_firing:
             continue
 
-        function_name = None
-
-        if custom_alert:
-            function_name = (
-                custom_alert.firing_action
-                if status == "firing"
-                else custom_alert.resolved_action
-            )
-        elif global_function_name:
-            function_name = global_function_name
-        else:
-            policy = (db.query(AppPolicy)
-                      .join(CustomAlert)
-                      .filter(CustomAlert.app_id == app_id, 
-                              CustomAlert.alert == alert_name)
-                      .first())
-            
-            if policy:
-                function_name = policy.firing_action if status == "firing" else policy.resolved_action
-
-        action = globals().get(function_name)
-        if callable(action):
-            logger.info(
-                "Executing alert action %s for alert %s (%s) on app %s",
-                function_name,
-                alert_name,
-                status,
-                app_id,
-            )
-            try:
-                await action(db, app)
-            except Exception:
-                logger.exception(
-                    "Alert action %s failed for alert %s on app %s",
-                    function_name,
-                    alert_name,
-                    app_id,
-                )
-                raise
-            logger.info(
-                "Completed alert action %s for alert %s on app %s",
-                function_name,
-                alert_name,
-                app_id,
-            )
-        else:
-            logger.warning(
-                "No valid action configured for alert %s (%s) on app %s: %s",
-                alert_name,
-                status,
-                app_id,
-                function_name,
-            )
+        status = "firing" if is_firing else "resolved"
+        _, action_name = _resolve_alert_action(
+            db, app_id, alert_name, status, opa_config
+        )
+        await _execute_alert_action(
+            action_name, db, context["app"], alert_name, status, app_id
+        )
 
     return {"message": "Alerts processed"}
 
@@ -220,11 +279,15 @@ async def stop_app(db, app):
 
 async def send_email(db, app):
     '''Send email to user'''
+    logger.warning(
+        "Email action is not implemented; no email was sent for app %s",
+        app.id,
+    )
 
 
 async def do_nothing(db, app):
     '''Do nothing - placeholder action'''
-    print(f"No action taken for app {app.id}")
+    logger.debug("No action taken for app %s", app.id)
 
 async def scale_app(db, app):
     '''Scale app to current scale + 1 if current scale < max scale'''
@@ -318,9 +381,11 @@ async def rollback_app(db, app):
     '''Rollback app to previous version'''
     # TODO: Implement rollback logic with version tracking
     print(f"Rollback initiated for app {app.id}")
+    pass  # This function intentionally does nothing for now
 
 
 async def trigger_backup(db, app):
     '''Trigger a backup of the application data'''
     # TODO: Implement backup logic
     print(f"Backup triggered for app {app.id}")
+    pass  # This function intentionally does nothing for now

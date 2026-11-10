@@ -27,6 +27,34 @@ def create(db: Session, app_id: int, alert_name: str, status: str,
     return db_alert_history
 
 
+def has_active_alert_instances(
+    db: Session,
+    app_id: int,
+    alert_name: str,
+    alert_id: int = None,
+):
+    """Return whether any instance of this app-level alert is currently firing."""
+    latest_instances = (
+        db.query(func.max(models.AlertHistory.id).label("latest_id"))
+        .filter(
+            models.AlertHistory.app_id == app_id,
+            models.AlertHistory.alert_name == alert_name,
+            models.AlertHistory.alert_id == alert_id
+            if alert_id is not None
+            else models.AlertHistory.alert_id.is_(None),
+        )
+        .group_by(models.AlertHistory.fingerprint)
+        .subquery()
+    )
+    return (
+        db.query(models.AlertHistory.id)
+        .join(latest_instances, models.AlertHistory.id == latest_instances.c.latest_id)
+        .filter(models.AlertHistory.status == "firing")
+        .first()
+        is not None
+    )
+
+
 def record_alert_state(
     db: Session,
     app_id: int,
@@ -69,19 +97,8 @@ def record_alert_state(
             .first()
         )
 
-    if latest is not None and not (
-        latest.status == "resolved" and status == "firing"
-    ):
-        state_changed = latest.status != status
-        latest.status = status
-        latest.severity = severity
-        latest.summary = summary
-        latest.description = description
-        latest.fingerprint = fingerprint
-        latest.labels = labels
-        db.commit()
-        db.refresh(latest)
-        return latest, state_changed
+    if latest is not None and latest.status == status:
+        return latest, False
 
     return (
         create(
