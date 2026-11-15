@@ -20,6 +20,7 @@ def create(db, app_id, alert):
             description=alert.description,
             firing_action=alert.firing_action,
             resolved_action=alert.resolved_action,
+            overrides_global_alert=alert.overrides_global_alert,
   )
 
   db.add(new_alert)
@@ -49,6 +50,7 @@ def update(
   custom_alert.description = alert.description
   custom_alert.firing_action = alert.firing_action
   custom_alert.resolved_action = alert.resolved_action
+  custom_alert.overrides_global_alert = alert.overrides_global_alert
   
   db.commit()
   db.refresh(custom_alert)

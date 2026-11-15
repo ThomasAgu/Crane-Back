@@ -14,6 +14,7 @@ Dependencias:
 
 import asyncio
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Optional
@@ -23,7 +24,10 @@ import httpx
 logger = logging.getLogger(__name__)
 
 # URL de la API de AlertManager (configurable por env o settings)
-ALERTMANAGER_API_URL = "http://localhost:9093/api/v2/alerts"
+ALERTMANAGER_API_URL = os.getenv(
+    "ALERTMANAGER_API_URL",
+    "http://localhost:9093/api/v2/alerts",
+)
 
 
 @dataclass

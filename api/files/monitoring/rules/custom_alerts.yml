@@ -1,13 +1,13 @@
 groups:
 - name: custom-alerts
   rules:
-  - alert: Alerta custom
+  - alert: aaaa
     expr: up == 0
     for: 5s
     labels:
-      severity: info
-      app_id: '1'
-      job: app1
+      severity: critical
+      app_id: '2'
+      job: apichi
     annotations:
-      summary: SE CAYOOOOO
-      description: SE CAYO
+      summary: dawee
+      description: ''

@@ -15,7 +15,7 @@ from api.schemas.app import App, AppDocker, ProxyRoute
 from api.clients.docker_client import get_docker_client
 from api.config.constants import PROMETHEUS_NETWORK_NAME
 from api.services.generator_service import docker_compose_generator, docker_compose_remove, prometheus_scrape_generator, prometheus_scrape_remove
-from api.services.monitoring_service import restart_monitoring
+from api.services.prometheus_sync_service import trigger_prometheus_reload
 from api.db import models, schemas
 from datetime import datetime
 import re
@@ -425,6 +425,7 @@ async def create(db: Session, app: App, user_id: int):
     
     # Reasignamos el nombre con el ID autoincremental de la DB
     app.name = f"{db_app.name}-{db_app.id}"
+    app.id = db_app.id
     alerts = getattr(app, 'alerts', []) or []
 
     # If is template then is not necessary to generate docker-compose or start containers, just return the db_app
@@ -475,14 +476,10 @@ async def create(db: Session, app: App, user_id: int):
             for alert in alerts:
                 await AlertService.create(db, db_app.id, alert, sync_prometheus=False)
 
-            from api.services.prometheus_sync_service import (
-                sync_alerts_to_prometheus,
-                trigger_prometheus_reload,
-            )
+            from api.services.prometheus_sync_service import sync_alerts_to_prometheus
             await sync_alerts_to_prometheus(db)
-            trigger_prometheus_reload()
 
-        await restart_monitoring()
+        trigger_prometheus_reload()
 
         db_app.operation_feedback = _record_startup_status(
             db,
@@ -574,6 +571,21 @@ async def start(db: Session, app_id: str, user_id: int = None):
     app = await get_app_with_docker(db, app_id, user_id)
     app.docker.compose.build()
     app.docker.compose.up(detach=True)
+    startup_errors = await asyncio.to_thread(
+        _check_app_startup,
+        app.docker,
+        app,
+    )
+    if startup_errors:
+        raise RuntimeError("Startup check failed: " + " ".join(startup_errors))
+
+    proxy_route = await get_router_dir(app.name, app.docker)
+    if not proxy_route.ip:
+        raise RuntimeError(
+            f"Could not find a running Prometheus-network proxy for app {app.id}"
+        )
+    prometheus_scrape_generator(app.name, proxy_route.ip)
+    trigger_prometheus_reload()
     docker_compose_remove(app.name)
     return {"message": f"App {app.name} started"}
 
@@ -646,12 +658,12 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
             old_docker = await get_docker_client(old_runtime_name)
             old_docker.compose.down()
             prometheus_scrape_remove(old_runtime_name)
-        await restart_monitoring()
+        trigger_prometheus_reload()
     elif was_deployed:
         old_docker = await get_docker_client(old_runtime_name)
         old_docker.compose.down()
         prometheus_scrape_remove(old_runtime_name)
-        await restart_monitoring()
+        trigger_prometheus_reload()
 
     if "alerts" in app.model_fields_set:
         existing_alerts = AlertCrud.get_by_app_id(db, db_app.id)
@@ -670,6 +682,10 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
                     existing_alert.firing_action = alert.firing_action
                 if "resolved_action" in alert.model_fields_set:
                     existing_alert.resolved_action = alert.resolved_action
+                if "overrides_global_alert" in alert.model_fields_set:
+                    existing_alert.overrides_global_alert = (
+                        alert.overrides_global_alert
+                    )
             else:
                 existing_alert = models.CustomAlert(
                     app_id=db_app.id,
@@ -681,6 +697,7 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
                     description=alert.description,
                     firing_action=alert.firing_action,
                     resolved_action=alert.resolved_action,
+                    overrides_global_alert=alert.overrides_global_alert,
                 )
                 db.add(existing_alert)
                 db.flush()
@@ -800,7 +817,7 @@ async def delete(db: Session, app_id: int, user_id: int):
         app.docker.compose.down()
         docker_compose_remove(app.name)
         prometheus_scrape_remove(app.name)
-        await restart_monitoring()
+        trigger_prometheus_reload()
 
         return {"message": f"App {deleted_app.name} deleted"}
 
@@ -997,8 +1014,20 @@ async def get_router_dir(app_name: str, docker):
             status="Degraded"  # O "Running" / "Stopped" según consideres tu arquitectura
         )
         
+    proxy_networks = proxy_container.network_settings.networks or {}
+    prometheus_network = (
+        proxy_networks.get(PROMETHEUS_NETWORK_NAME)
+        or proxy_networks.get("prometheus-net")
+    )
+    if not prometheus_network:
+        return ProxyRoute(
+            ip=None,
+            ports=proxy_container.network_settings.ports,
+            status="Degraded",
+        )
+
     return ProxyRoute(
-        ip=proxy_container.network_settings.networks[PROMETHEUS_NETWORK_NAME].ip_address,
+        ip=prometheus_network.ip_address,
         ports=proxy_container.network_settings.ports,
         status="Running"
     )
@@ -1011,5 +1040,5 @@ async def refresh_apps_scrapes(db: Session):
         app_name = f"{app.name}-{app.id}"
         prometheus_scrape_generator(app_name, app.ip)
 
-    await restart_monitoring()
+    trigger_prometheus_reload()
     return {"message": "Apps refreshed"}

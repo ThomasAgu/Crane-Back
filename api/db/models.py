@@ -86,11 +86,6 @@ class App(Base):
         cascade="all, delete-orphan"
     )
 
-    container_stats = relationship(
-        "ContainerStats", 
-        cascade="all, delete-orphan"
-    )
-    
     alert_history = relationship(
         "AlertHistory", 
         cascade="all, delete-orphan"
@@ -232,6 +227,7 @@ class CustomAlert(Base):
     description = Column(Text, nullable=False)
     firing_action = Column(String, nullable=False, default="do_nothing")
     resolved_action = Column(String, nullable=False, default="do_nothing")
+    overrides_global_alert = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, onupdate=datetime.now)
     deleted_at = Column(String, index=True)
@@ -268,25 +264,6 @@ class Scenario(Base):
     description = Column(Text, nullable=False)
     category = Column(Text, nullable=False)
     function_name = Column(Text, nullable=False)
-
-class ContainerStats(Base):
-    '''This class defines the container stats model for historical tracking'''
-    __tablename__ = 'container_stats'
-
-    id = Column(Integer, primary_key=True, index=True)
-    app_id = Column(Integer, ForeignKey('apps.id'), nullable=False, index=True)
-    container = Column(String, nullable=False, index=True)  # Container identifier
-    container_id = Column(String, nullable=False)  # Full container ID
-    container_name = Column(String, nullable=False, index=True)  # Container name
-    cpu_percentage = Column(String, nullable=False)  # CPU percentage
-    memory_used = Column(String, nullable=False)  # Memory used in bytes
-    memory_limit = Column(String, nullable=False)  # Memory limit in bytes
-    memory_percentage = Column(String, nullable=False)  # Memory percentage
-    net_upload = Column(String, nullable=False)  # Network upload in bytes
-    net_download = Column(String, nullable=False)  # Network download in bytes
-    block_read = Column(String, nullable=False)  # Block read in bytes
-    block_write = Column(String, nullable=False)  # Block write in bytes
-    created_at = Column(DateTime, default=datetime.now, index=True)
 
 class AlertHistory(Base):
     '''This class defines the alert history model for tracking triggered alerts'''

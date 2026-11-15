@@ -13,7 +13,6 @@ monitoringRouter = APIRouter()
 async def start():
     return await MonitoringService.start_monitoring()
 
-
 @monitoringRouter.post("/stop", tags=["Monitoring"], description="Stop Prometheus and Alert Manager services", response_model_exclude_none=True, dependencies=[Depends(verify_jwt)])
 async def stop():
     return await MonitoringService.stop_monitoring()

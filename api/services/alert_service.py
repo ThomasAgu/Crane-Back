@@ -19,6 +19,19 @@ from api.db.models import Action, AppPolicy, CustomAlert
 logger = logging.getLogger("api-log")
 
 
+def _is_global_alert_overridden(db, app_id, alert_name):
+    return (
+        db.query(CustomAlert)
+        .filter(
+            CustomAlert.app_id == app_id,
+            CustomAlert.overrides_global_alert == alert_name,
+            CustomAlert.deleted_at.is_(None),
+        )
+        .first()
+        is not None
+    )
+
+
 def _resolve_alert_action(db, app_id, alert_name, status, opa_config):
     custom_alert = (
         db.query(CustomAlert)
@@ -114,6 +127,18 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
             )
             continue
 
+        if (
+            alert.labels.app_id is None
+            and _is_global_alert_overridden(db, app_id, alert_name)
+        ):
+            logger.info(
+                "Ignoring global alert %s for app %s because a custom alert "
+                "overrides it",
+                alert_name,
+                app_id,
+            )
+            continue
+
         custom_alert, action_name = _resolve_alert_action(
             db, app_id, alert_name, status, opa_config
         )
@@ -171,6 +196,19 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
             alert_id=alert_id,
         )
         if context["was_firing"] == is_firing:
+            if is_firing:
+                _, action_name = _resolve_alert_action(
+                    db, app_id, alert_name, "firing", opa_config
+                )
+                if action_name == "start_app":
+                    await _execute_alert_action(
+                        action_name,
+                        db,
+                        context["app"],
+                        alert_name,
+                        "firing",
+                        app_id,
+                    )
             continue
 
         status = "firing" if is_firing else "resolved"
@@ -229,6 +267,11 @@ async def update(db, app_id, alert, alert_id):
             alert.resolved_action
             if "resolved_action" in alert.model_fields_set
             else custom_alert.resolved_action
+        ),
+        "overrides_global_alert": (
+            alert.overrides_global_alert
+            if "overrides_global_alert" in alert.model_fields_set
+            else custom_alert.overrides_global_alert
         ),
     })
     validate_alert_actions(db, alert)

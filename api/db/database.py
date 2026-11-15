@@ -14,6 +14,9 @@ Base = declarative_base()
 
 def create_db_and_tables():
     ''' Create database and tables '''
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS container_stats"))
+
     Base.metadata.create_all(bind=engine)
     inspector = inspect(engine)
     app_columns = {column["name"] for column in inspect(engine).get_columns("apps")}
@@ -24,6 +27,13 @@ def create_db_and_tables():
     custom_alert_columns = {
         column["name"] for column in inspector.get_columns("custom_alerts")
     }
+    if "overrides_global_alert" not in custom_alert_columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE custom_alerts "
+                "ADD COLUMN overrides_global_alert VARCHAR"
+            ))
+
     added_action_columns = []
     for column in ("firing_action", "resolved_action"):
         if column not in custom_alert_columns:

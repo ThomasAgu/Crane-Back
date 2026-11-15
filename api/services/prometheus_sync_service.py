@@ -4,9 +4,11 @@ Service to sync custom alerts from database to Prometheus rules files
 import os
 import yaml
 import logging
+import requests
 from typing import List, Dict, Any
 from sqlalchemy.orm import Session
 from api.db.models import CustomAlert
+from api.config.constants import PROMETHEUS_QUERY_TIMEOUT_SECONDS, PROMETHEUS_URL
 
 logger = logging.getLogger("api-log")
 
@@ -89,16 +91,16 @@ def trigger_prometheus_reload():
     This requires Prometheus to be running with --web.enable-lifecycle flag.
     """
     try:
-        import requests
-        response = requests.post("http://localhost:9090/-/reload", timeout=5)
+        response = requests.post(
+            f"{PROMETHEUS_URL}/-/reload",
+            timeout=PROMETHEUS_QUERY_TIMEOUT_SECONDS,
+        )
         if response.status_code == 200:
             logger.info("Prometheus reload triggered successfully")
             return True
         else:
             logger.warning(f"Prometheus reload returned status {response.status_code}")
             return False
-    except Exception as e:
+    except requests.RequestException as e:
         logger.warning(f"Could not trigger Prometheus reload: {str(e)}")
-        # Return True anyway since the file was written - Prometheus will pick it up
-        # when it performs its next configuration reload cycle
-        return True
+        return False

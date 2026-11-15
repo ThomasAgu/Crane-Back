@@ -1,12 +1,22 @@
+from urllib.parse import urlparse
+
 from opa_client.opa import OpaClient
 from fastapi import HTTPException
+from api.config.constants import OPA_SERVER_URL
 
 
 def get_opa_client():
     """
     Establish a connection with the OPA server.
     """
-    opa_client = OpaClient()
+    server = urlparse(OPA_SERVER_URL)
+    if not server.hostname:
+        raise ValueError(f"Invalid OPA_SERVER_URL: {OPA_SERVER_URL!r}")
+    opa_client = OpaClient(
+        host=server.scheme + "://" + server.hostname,
+        port=server.port or (443 if server.scheme == "https" else 8181),
+        ssl=server.scheme == "https",
+    )
     if opa_client.check_connection() != "Yes I'm here :)":
         raise HTTPException(
             status_code=404, detail="OPA server is not running"

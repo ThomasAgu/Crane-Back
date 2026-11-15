@@ -10,7 +10,8 @@ from api.schemas.app import App
 from api.config.constants import (TEMP_FILES_PATH, GLOBAL_SCRAPE_INTERVAL, GLOBAL_EVALUATION_INTERVAL,
                                   EXTERNAL_LABELS_MONITOR, RULES_FILE, ALERT_MANAGER_SCHEME, ALERT_MANAGER_PORT,
                                   PROMETHEUS_SCRAPE_INTERVAL, PROMETHEUS_PORT, TARGET_PORT, MONITORING_FILES_PATH,
-                                  PROMETHEUS_FILE, REMOVE_TEMP_FILES, PROMETHEUS_SCRAPE_JOB_NAME)
+                                  PROMETHEUS_FILE, REMOVE_TEMP_FILES, PROMETHEUS_SCRAPE_JOB_NAME,
+                                  PROMETHEUS_NETWORK_NAME)
 from api.db.models import CustomAlert
 from sqlalchemy.orm import Session
 
@@ -37,7 +38,10 @@ def docker_compose_generator(app: App):
     yaml_obj = [
         {
             "networks": {
-                "prometheus-net": {"external": True},
+                "prometheus-net": {
+                    "name": PROMETHEUS_NETWORK_NAME,
+                    "external": True,
+                },
                 "crane-net": {}
             },
             'services': {
@@ -113,7 +117,10 @@ def docker_compose_generator(app: App):
         docker_service_config = {
             'image': srv_dict.get('image'),
             'networks': service_networks,
-            'labels': labels,
+            'labels': labels + [
+                f"crane_app_id={app.id}",
+                f"crane_service={name}",
+            ],
             'restart': restart_policy,
             # Le asignamos la carpeta /app como espacio de ejecución para Node
             'working_dir': '/app' 
@@ -164,6 +171,39 @@ def docker_compose_remove(app_path_name: str):
 
 def prometheus_yaml_generator(force=False):
     ''' Generate prometheus.yml file '''
+    prometheus_path = (
+        Path.cwd() / MONITORING_FILES_PATH / "prometheus" / PROMETHEUS_FILE
+    )
+    if not force and prometheus_path.exists():
+        with open(prometheus_path, "r", encoding="utf-8") as existing_file:
+            existing_config = yaml.safe_load(existing_file) or {}
+        scrape_configs = existing_config.setdefault("scrape_configs", [])
+        existing_exporter_job = next(
+            (
+                scrape for scrape in scrape_configs
+                if scrape.get("job_name") == "docker-metrics-exporter"
+            ),
+            None,
+        )
+        scrape_configs = [
+            scrape for scrape in scrape_configs
+            if scrape.get("job_name") != "cadvisor"
+        ]
+        if existing_exporter_job is None:
+            scrape_configs.append({
+                "job_name": "docker-metrics-exporter",
+                "static_configs": [
+                    {"targets": ["docker-metrics-exporter:9105"]}
+                ],
+            })
+        else:
+            existing_exporter_job["static_configs"] = [
+                {"targets": ["docker-metrics-exporter:9105"]}
+            ]
+        with open(prometheus_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(existing_config, config_file, sort_keys=False)
+        return "Prometheus file already exists"
+
     yaml_obj = [
         {
 
@@ -203,14 +243,20 @@ def prometheus_yaml_generator(force=False):
                             ]
                         }
                     ]
+                },
+                {
+                    "job_name": "docker-metrics-exporter",
+                    "static_configs": [
+                        {
+                            "targets": [
+                                "docker-metrics-exporter:9105"
+                            ]
+                        }
+                    ]
                 }
             ]
         }
     ]
-    if not force:
-        if os.path.exists(f"{os.getcwd()}/{MONITORING_FILES_PATH}/prometheus/{PROMETHEUS_FILE}"):
-            return "Prometheus file already exists"
-
     os.makedirs(
         f'{os.getcwd()}/{MONITORING_FILES_PATH}/prometheus',
         exist_ok=True

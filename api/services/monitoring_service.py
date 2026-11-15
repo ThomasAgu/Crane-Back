@@ -1,25 +1,19 @@
 ''' This module contains the services for starting, stopping and restarting the monitoring services. '''
 from fastapi import HTTPException
-from api.clients.docker_client import get_docker_client
+from python_on_whales import docker
 from api.services.generator_service import prometheus_yaml_generator
-from api.config.constants import MONITORING_SERVICE_NAME, PROMETHEUS_NETWORK_NAME, PROMETHEUS_NETWORK_DRIVER
+
+MONITORING_CONTAINERS = [
+    "prometheus",
+    "alertmanager",
+    "docker-metrics-exporter",
+]
 
 async def start_monitoring():
     ''' Start Prometheus and Alert Manager services'''
     try:
         prometheus_yaml_generator()
-        docker = await get_docker_client(MONITORING_SERVICE_NAME)
-        networks = docker.network.list()
-        search = [
-            network for network in networks
-            if network.name == PROMETHEUS_NETWORK_NAME
-        ]
-        if not search:
-            docker.network.create(
-                PROMETHEUS_NETWORK_NAME,
-                driver=PROMETHEUS_NETWORK_DRIVER
-            )
-        docker.compose.up(detach=True)
+        docker.container.start(MONITORING_CONTAINERS)
         return {"message": "Monitoring started successfully"}
     except Exception as e:
         raise HTTPException(
@@ -29,8 +23,7 @@ async def start_monitoring():
 async def stop_monitoring():
     ''' Stop Prometheus and Alert Manager services '''
     try:
-        docker = await get_docker_client(MONITORING_SERVICE_NAME)
-        docker.compose.stop()
+        docker.container.stop(MONITORING_CONTAINERS)
         return {"message": "Monitoring stopped successfully"}
     except Exception as e:
         raise HTTPException(
@@ -40,8 +33,7 @@ async def stop_monitoring():
 async def restart_monitoring():
     ''' Restart Prometheus and Alert Manager services '''
     try:
-        docker = await get_docker_client(MONITORING_SERVICE_NAME)
-        docker.compose.restart()
+        docker.container.restart(MONITORING_CONTAINERS)
         return {"message": "Monitoring restarted successfully"}
     except Exception:
         raise HTTPException(

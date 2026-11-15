@@ -15,7 +15,6 @@ reportRouter = APIRouter()
 async def get_stats_report(
     app_id: int,
     time_range: str = Query('1h', regex='^(1h|1d|1w|1m)$'),
-    db: Session = Depends(get_db)
 ):
     """
     Get container statistics report for an app.
@@ -25,7 +24,7 @@ async def get_stats_report(
     
     Returns aggregated stats (avg, min, max) and detailed data points.
     """
-    return await ReportService.get_container_stats_report(db, app_id, time_range)
+    return await ReportService.get_container_stats_report(app_id, time_range)
 
 
 @reportRouter.get("/{app_id}/alerts", tags=["Reports"],

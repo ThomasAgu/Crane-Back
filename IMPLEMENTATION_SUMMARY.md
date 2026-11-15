@@ -1,5 +1,11 @@
 # Report System Implementation Summary
 
+> Historical implementation note: this document describes the original
+> SQLite-backed stats collector. Container metrics are now collected from Docker
+> Engine by `api/services/docker_metrics_exporter.py` and stored in Prometheus.
+> The `container_stats` table, its CRUD module, and the API background collector
+> have been removed. Alert history remains in SQLite.
+
 ## Overview
 Successfully implemented a comprehensive report system for the Crane REST API that automatically collects and stores historical container statistics and alert events.
 

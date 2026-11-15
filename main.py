@@ -31,9 +31,6 @@ from api.services.policy_update_service import (
     update_opa_policies_from_db,
     update_or_create_roles_and_permissions_in_db,
 )
-from api.services.rule_service import start_rules
-from api.services.monitoring_service import start_monitoring
-from api.services.background_tasks import start_stats_collection, stop_stats_collection
 from api.db.database import create_db_and_tables
 from api.db.crud import action_crud, scenario_crud
 from api.db.schemas import ActionCreate, ScenarioCreate
@@ -113,11 +110,9 @@ async def startup_event():
     ''' Start basic services on startup '''
     from api.db.database import SessionLocal
     from api.services.prometheus_sync_service import sync_alerts_to_prometheus
+    from api.services.prometheus_sync_service import trigger_prometheus_reload
     
     create_db_and_tables()
-    await start_rules()
-    await start_monitoring()
-    await start_stats_collection()
     # se va a ir esto me parece porque ya lo tenemos en base de datos
     data = json.load(open(OPA_ALERT_RULES_CONFIG_FILE, encoding='utf-8'))
     update_or_create_opa_data(data, OPA_ALERT_RULES_CONFIG_NAME)
@@ -130,6 +125,7 @@ async def startup_event():
         populate_scenarios(db)
         # Sync custom alerts from database to Prometheus on startup
         await sync_alerts_to_prometheus(db)
+        trigger_prometheus_reload()
     finally:
         db.close()
 
@@ -165,9 +161,3 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*", "Authorization"], 
 )
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    ''' Stop background services on shutdown '''
-    await stop_stats_collection()

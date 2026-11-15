@@ -1,14 +1,15 @@
 ''' Service to manage Open Policy Agent service '''
 from fastapi import HTTPException
-from api.clients.docker_client import get_docker_client
-from api.config.constants import RULES_SERVICE_NAME
+from python_on_whales import docker
+
+
+RULES_CONTAINER = "opa"
 
 
 async def start_rules():
     ''' Start Open Policy Agent service '''
     try:
-        docker = await get_docker_client(RULES_SERVICE_NAME)
-        docker.compose.up(detach=True)
+        docker.container.start(RULES_CONTAINER)
         return {"message": "Rules started successfully"}
     except Exception as e:
         raise HTTPException(
@@ -18,8 +19,7 @@ async def start_rules():
 async def stop_rules():
     ''' Stop Open Policy Agent service '''
     try:
-        docker = await get_docker_client(RULES_SERVICE_NAME)
-        docker.compose.stop()
+        docker.container.stop(RULES_CONTAINER)
         return {"message": "Rules stopped successfully"}
     except Exception as e:
         raise HTTPException(
@@ -29,8 +29,7 @@ async def stop_rules():
 async def restart_rules():
     ''' Restart Open Policy Agent service '''
     try:
-        docker = await get_docker_client(RULES_SERVICE_NAME)
-        docker.compose.restart()
+        docker.container.restart(RULES_CONTAINER)
         return {"message": "Rules restarted successfully"}
     except Exception as e:
         raise HTTPException(

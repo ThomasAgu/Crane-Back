@@ -25,11 +25,15 @@ RULES_FILE = "rules.yml"
 ALERT_MANAGER_SCHEME = "http"
 ALERT_MANAGER_PORT = "9093"
 PROMETHEUS_PORT = "9090"
+PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://localhost:9090").rstrip("/")
+PROMETHEUS_QUERY_TIMEOUT_SECONDS = float(
+    os.getenv("PROMETHEUS_QUERY_TIMEOUT_SECONDS") or 10
+)
 PROMETHEUS_SCRAPE_JOB_NAME = "prometheus"
 PROMETHEUS_SCRAPE_TIMEOUT = "10s"
 PROMETHEUS_SCRAPE_INTERVAL = "5s"
 PROMETHEUS_FILE = "prometheus.yml"
-PROMETHEUS_NETWORK_NAME = "prometheus-net"
+PROMETHEUS_NETWORK_NAME = "crane-prometheus-net"
 PROMETHEUS_NETWORK_DRIVER = "bridge"
 MONITORING_SERVICE_NAME = "monitoring"
 TARGET_PORT = "8080"
@@ -39,7 +43,7 @@ OPA_RBAC_CONFIG_NAME = "rbac"
 OPA_RBAC_CONFIG_FILE = "api/files/rules/policy/rbac.rego"
 OPA_ALERT_RULES_CONFIG_NAME = "alert_rules"
 OPA_ALERT_RULES_CONFIG_FILE = "api/files/rules/policy/alert.json"
-OPA_SERVER_URL = "http://localhost:8181"
+OPA_SERVER_URL = os.getenv("OPA_SERVER_URL", "http://localhost:8181").rstrip("/")
 OPA_RBAC_RULE_NAME = "allow"
 RULES_SERVICE_NAME = "rules"
 

@@ -1,0 +1,32 @@
+include:
+  - path: api/files/monitoring/docker-compose.yml
+  - path: api/files/rules/docker-compose.yml
+
+services:
+  api:
+    build:
+      context: .
+    container_name: crane-api
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+      - opa
+    ports:
+      - "8000:8000"
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      OPA_SERVER_URL: http://opa:8181
+      ALERTMANAGER_API_URL: http://alertmanager:9093/api/v2/alerts
+      SECRET_KEY: ${SECRET_KEY:-}
+      JWT_SECRET: ${JWT_SECRET:-secret}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+    volumes:
+      - .:/code
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - default
+      - prometheus-net
+
+networks:
+  prometheus-net:
+    name: crane-prometheus-net

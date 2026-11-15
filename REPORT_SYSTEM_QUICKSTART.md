@@ -1,5 +1,11 @@
 # Report System - Quick Start Guide
 
+> This guide describes the original SQLite-based collector and is obsolete for
+> container metrics. The current system collects Docker Engine stats with
+> `docker-metrics-exporter` and reads historical reports from Prometheus. See
+> the "Monitoreo de recursos" section in `README.md`. Alert history remains in
+> SQLite.
+
 ## What Was Added?
 
 A complete **historical reporting system** for container statistics and alert tracking in the Crane REST API.

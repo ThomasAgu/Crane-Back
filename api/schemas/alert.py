@@ -1,6 +1,6 @@
 ''' This file contains the schema for the alert notification. '''
 from typing import List, Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class GroupLabels(BaseModel):
@@ -58,3 +58,18 @@ class CustomAlert(BaseModel):
     description: str
     firing_action: str = "do_nothing"
     resolved_action: str = "do_nothing"
+    overrides_global_alert: Optional[str] = None
+
+    @field_validator("firing_action", "resolved_action", mode="before")
+    @classmethod
+    def default_empty_action(cls, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return "do_nothing"
+        return value
+
+    @field_validator("overrides_global_alert", mode="before")
+    @classmethod
+    def normalize_global_alert_override(cls, value):
+        if isinstance(value, str):
+            return value.strip() or None
+        return value

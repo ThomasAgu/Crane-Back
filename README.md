@@ -31,9 +31,65 @@ uvicorn main:app --reload
 ```
 #### Importante: El docker daemon debe estar iniciado, de lo contrario recibiremos una advertencia y el servidor no se iniciará.
 
+Para levantar el sistema completo en contenedores, incluyendo API, OPA,
+Prometheus, Alertmanager y el exportador de métricas Docker:
+
+```sh
+docker compose up --build -d
+```
+
+Se requiere Docker Compose v2.20 o posterior.
+
+La API queda disponible en `http://localhost:8000`. Para detener el sistema:
+
+```sh
+docker compose down
+```
+
+La API dentro de Compose necesita acceso al socket de Docker para desplegar las
+aplicaciones administradas por CRANE, y el exportador lo usa para leer métricas.
+Montar ese socket permite controlar el daemon Docker; usa este Compose solo en
+un entorno de confianza.
+
+Para desarrollo local, se pueden iniciar primero las dependencias con
+`docker compose up -d opa prometheus alertmanager docker-metrics-exporter`
+y luego ejecutar Uvicorn en el host.
 
 ### Documentación de la API
 ```http://localhost:8000/docs```
+
+## Monitoreo de recursos
+
+El servicio `docker-metrics-exporter` consulta Docker Engine cada 10 segundos
+por su API y expone estadísticas de contenedores etiquetados con
+`crane_app_id` a Prometheus. Esto permite recolectar métricas por contenedor
+tanto en Docker Desktop como en Linux, sin depender de los montajes internos de
+cAdvisor. El puerto 9105 solo es accesible en la red Docker; no hace falta
+publicarlo en el host. El API consulta Prometheus al solicitar
+`/api/v1/reports/{app_id}/stats`; las
+transiciones de alertas continúan guardándose en SQLite como historial de
+aplicación. Las métricas se consultan desde Prometheus; SQLite ya no almacena
+estadísticas históricas de contenedores.
+
+El Compose raíz incluye el stack de monitoreo y lo inicia junto con la API.
+
+Las alertas personalizadas pueden declarar `overrides_global_alert` con el nombre
+de una alerta global, por ejemplo `"overrides_global_alert": "service_down"`.
+Cuando exista ese override, los webhooks de esa alerta global se ignoran para
+esa aplicación en el historial y en la ejecución de acciones; la regla custom
+conserva su propia expresión, duración y acciones. Si el campo se omite o es
+nulo, ambas alertas funcionan independientemente.
+
+Configura `PROMETHEUS_URL` para instalaciones personalizadas. El Compose raíz
+configura `http://prometheus:9090` dentro de la red del sistema; al ejecutar la
+API en el host, el valor predeterminado es `http://localhost:9090`.
+Los contenedores de aplicaciones existentes deben redeplegarse una vez para
+obtener las etiquetas de aplicación y conectarse a la red administrada por el
+Compose raíz.
+
+El muestreo y almacenamiento quedan a cargo de Prometheus; los rangos `1h`,
+`1d`, `1w` y `1m` (mes) consultan con una resolución ajustada para limitar la
+respuesta a aproximadamente mil puntos. El valor de CPU se expresa como porcentaje de un núcleo.
 
 
 ## Arquitectura de ejecución de escenarios

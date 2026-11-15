@@ -1,6 +1,7 @@
 services:
   opa:
     image: openpolicyagent/opa:latest
+    container_name: opa
     restart: always
     ports:
       - "8181:8181"

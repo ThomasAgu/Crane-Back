@@ -2,6 +2,7 @@ networks:
   crane-net: {}
   prometheus-net:
     external: true
+    name: crane-prometheus-net
 services:
   service1:
     environment:
@@ -13,6 +14,8 @@ services:
     labels:
     - a.label.name=app1-1
     - traefik.http.routers.app1-1-service1.rule=Host(`app1-1-service1.docker.localhost`)
+    - crane_app_id=1
+    - crane_service=service1
     networks:
     - crane-net
     ports:

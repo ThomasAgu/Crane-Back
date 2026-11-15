@@ -4,7 +4,7 @@ volumes:
 
 networks:
   prometheus-net:
-    external: true
+    name: crane-prometheus-net
 services:
   prometheus:
     extra_hosts:
@@ -30,6 +30,25 @@ services:
       - prometheus-net
     links:
       - alertmanager:alertmanager
+    depends_on:
+      - docker-metrics-exporter
+  docker-metrics-exporter:
+    build:
+      context: ../../..
+      dockerfile: Dockerfile
+    container_name: docker-metrics-exporter
+    command:
+      - python
+      - -m
+      - api.services.docker_metrics_exporter
+    environment:
+      DOCKER_METRICS_INTERVAL_SECONDS: "10"
+      DOCKER_METRICS_PORT: "9105"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: always
+    networks:
+      - default
   alertmanager:
     image: prom/alertmanager:latest
     container_name: alertmanager

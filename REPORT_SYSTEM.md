@@ -1,5 +1,12 @@
 # Crane REST API - Report System Documentation
 
+> Current metrics architecture: container statistics are collected from Docker
+> Engine by `docker-metrics-exporter` and queried from Prometheus. The old
+> SQLite `container_stats` table and background stats collector have been
+> removed. SQLite continues to store alert history. The SQLite retention and
+> collection-interval sections below describe the previous implementation and
+> are kept only as historical context.
+
 ## Overview
 A comprehensive report system has been added to the Crane REST API to track and report on historical container statistics and alert events. The system automatically collects container metrics every 60 seconds and stores alert events when they are triggered by AlertManager.
 
