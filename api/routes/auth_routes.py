@@ -4,7 +4,7 @@ import httpx
 from fastapi import Depends, APIRouter, HTTPException, Header, Request
 from sqlalchemy.orm import Session
 from api.db import schemas
-from api.db.database import get_db
+from api.db.database import SessionLocal, get_db
 from api.config.constants import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRATION_TIME_MINUTES, OPA_RBAC_CONFIG_NAME, OPA_RBAC_RULE_NAME, GOOGLE_CLIENT_ID
 import api.db.crud.user_crud as UserRepository
 from api.db.crud.role_crud import get_roles_by_user
@@ -140,6 +140,26 @@ async def verify_jwt(request: Request, Authorization: str = Header(...), db: Ses
     if not is_allowed:
         raise HTTPException(status_code=403, detail="Forbidden")
     return db_user
+
+
+async def verify_jwt_for_stream(
+    request: Request,
+    Authorization: str = Header(...),
+):
+    """Authenticate an SSE request without holding a DB session for its lifetime."""
+    payload = decode_token(Authorization, JWT_SECRET, JWT_ALGORITHM)
+    user_id = payload.get("user_id")
+    with SessionLocal() as db:
+        db_user = UserRepository.get_by_id(db, user_id)
+        if db_user is None:
+            raise HTTPException(status_code=401, detail="Invalid user")
+
+    is_allowed = await verify_permissions(
+        payload.get("roles"), request.url.path, request.method
+    )
+    if not is_allowed:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return user_id
 
 
 async def verify_permissions(roles: list, route: str, method: str):

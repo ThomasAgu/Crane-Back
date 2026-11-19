@@ -91,6 +91,37 @@ El muestreo y almacenamiento quedan a cargo de Prometheus; los rangos `1h`,
 `1d`, `1w` y `1m` (mes) consultan con una resolución ajustada para limitar la
 respuesta a aproximadamente mil puntos. El valor de CPU se expresa como porcentaje de un núcleo.
 
+## Streams en tiempo real (SSE)
+
+La API ofrece streams Server-Sent Events para que la UI reciba actualizaciones
+sin consultar periódicamente los endpoints desde el navegador:
+
+- `GET /api/v1/notifications/stream?after_id=<id>` envía eventos
+  `notification` nuevos para el usuario autenticado.
+- `GET /api/v1/reports/{app_id}/alerts/stream?after_id=<id>` envía transiciones
+  de alertas registradas en SQLite como eventos `alert`.
+- `GET /api/v1/apps/{app_id}/stats/stream?interval_seconds=5` envía una muestra
+  `stats` inmediata y luego toma muestras con el intervalo indicado (1–60 s).
+- `GET /api/v1/apps/{app_id}/logs/stream?interval_seconds=2` envía líneas
+  nuevas como eventos `logs` (intervalo de 1–30 s).
+
+Los endpoints HTTP existentes continúan disponibles para la carga inicial,
+consultas históricas y acciones como marcar una notificación como leída. Los
+streams de notificaciones y alertas leen sus registros persistidos, por lo que
+no dependen de que una misma instancia de la API haya generado el evento. Los
+streams de estadísticas y logs muestrean Docker en el servidor; SSE elimina el
+polling del navegador, pero no ese muestreo interno. Para logs, la API pide a
+Docker las líneas recientes con timestamps y deduplica las muestras solapadas.
+
+Todos los streams requieren el JWT en el encabezado `Authorization`, igual que
+el resto de la API. Como el `EventSource` nativo no permite establecer ese
+encabezado, el cliente debe consumir la respuesta `text/event-stream` mediante
+`fetch` con `Authorization: Bearer <token>` y procesar el flujo. Para reanudar
+notificaciones o alertas desde un punto conocido, enviar `after_id` con el ID
+del último evento procesado. Los eventos tienen nombre (`notification`, `alert`,
+`stats`, `logs` o `error`), carga JSON y, para notificaciones y alertas, un ID
+SSE que permite reanudación.
+
 
 ## Arquitectura de ejecución de escenarios
 

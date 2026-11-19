@@ -1,13 +1,21 @@
-from fastapi import APIRouter, Depends, HTTPException
+import asyncio
+import logging
+import time
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from starlette import status
 from api.schemas.app import App
-from api.db.database import get_db
-from api.routes.auth_routes import verify_jwt
+from api.db.database import SessionLocal, get_db
+from api.routes.auth_routes import verify_jwt, verify_jwt_for_stream
 import api.services.crane_service as CraneService
 import api.services.repository_item_service as RepositoryItemService
+from api.services.sse_service import format_sse, get_new_log_lines
 
 appRouter = APIRouter()
+logger = logging.getLogger("api-log")
 
 
 @appRouter.get("/", tags=["Apps"], description="Get all user apps", response_model_exclude_none=True)
@@ -79,10 +87,132 @@ async def logs(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(g
     return app_logs
 
 
+@appRouter.get("/{app_id}/logs/stream", tags=["Apps"], description="Stream new app logs using SSE")
+async def stream_logs(
+    app_id: str,
+    request: Request,
+    interval_seconds: int = Query(2, ge=1, le=30),
+    user_id: int = Depends(verify_jwt_for_stream),
+):
+    async def events():
+        previous_lines = []
+        last_heartbeat = time.monotonic()
+        while not await request.is_disconnected():
+            try:
+                with SessionLocal() as stream_db:
+                    snapshot = await CraneService.logs(
+                        stream_db,
+                        app_id,
+                        user_id,
+                        since=timedelta(seconds=interval_seconds * 3 + 2),
+                    )
+                current_lines = str(snapshot).splitlines()
+                new_lines = get_new_log_lines(previous_lines, current_lines)
+                previous_lines = current_lines[-500:]
+                if new_lines:
+                    yield format_sse(
+                        {"app_id": app_id, "lines": new_lines},
+                        event="logs",
+                    )
+                if time.monotonic() - last_heartbeat >= 15:
+                    yield ": keepalive\n\n"
+                    last_heartbeat = time.monotonic()
+            except HTTPException as exc:
+                logger.warning(
+                    "Log stream failed for app %s with status %s",
+                    app_id,
+                    exc.status_code,
+                )
+                yield format_sse(
+                    {"detail": exc.detail, "status_code": exc.status_code},
+                    event="error",
+                )
+                if exc.status_code < 500:
+                    return
+                await asyncio.sleep(interval_seconds)
+                continue
+            except Exception:
+                logger.exception("Failed to stream logs for app %s", app_id)
+                yield format_sse(
+                    {"detail": "Log stream temporarily unavailable"},
+                    event="error",
+                )
+                await asyncio.sleep(interval_seconds)
+                continue
+            await asyncio.sleep(interval_seconds)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
 @appRouter.post("/{app_id}/stats", tags=["Apps"], description="Get stats for app")
 async def stats(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
     app_stats = await CraneService.stats(db, app_id, db_user.id)
     return app_stats
+
+
+@appRouter.get("/{app_id}/stats/stream", tags=["Apps"], description="Stream app stats using SSE")
+async def stream_stats(
+    app_id: str,
+    request: Request,
+    interval_seconds: int = Query(5, ge=1, le=60),
+    user_id: int = Depends(verify_jwt_for_stream),
+):
+    async def events():
+        last_heartbeat = time.monotonic()
+        while not await request.is_disconnected():
+            try:
+                with SessionLocal() as stream_db:
+                    app_stats = await CraneService.stats(
+                        stream_db, app_id, user_id
+                    )
+                yield format_sse(
+                    {"app_id": app_id, "stats": app_stats},
+                    event="stats",
+                )
+                if time.monotonic() - last_heartbeat >= 15:
+                    yield ": keepalive\n\n"
+                    last_heartbeat = time.monotonic()
+            except HTTPException as exc:
+                logger.warning(
+                    "Stats stream failed for app %s with status %s",
+                    app_id,
+                    exc.status_code,
+                )
+                yield format_sse(
+                    {"detail": exc.detail, "status_code": exc.status_code},
+                    event="error",
+                )
+                if exc.status_code < 500:
+                    return
+                await asyncio.sleep(interval_seconds)
+                continue
+            except Exception:
+                logger.exception("Failed to stream stats for app %s", app_id)
+                yield format_sse(
+                    {"detail": "Stats stream temporarily unavailable"},
+                    event="error",
+                )
+                await asyncio.sleep(interval_seconds)
+                continue
+            await asyncio.sleep(interval_seconds)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @appRouter.post("/refresh", tags=["Apps"], description="Refresh apps scrapes on prometheus yaml and database", dependencies=[Depends(verify_jwt)])

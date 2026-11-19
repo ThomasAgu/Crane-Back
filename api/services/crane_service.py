@@ -17,7 +17,7 @@ from api.config.constants import PROMETHEUS_NETWORK_NAME
 from api.services.generator_service import docker_compose_generator, docker_compose_remove, prometheus_scrape_generator, prometheus_scrape_remove
 from api.services.prometheus_sync_service import trigger_prometheus_reload
 from api.db import models, schemas
-from datetime import datetime
+from datetime import datetime, timedelta
 import re
 
 SERVICE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
@@ -305,7 +305,7 @@ def _check_app_startup(docker_client, app):
     return final_errors
 
 
-def _read_app_container_logs(project_name):
+def _read_app_container_logs(project_name, since=None):
     containers = docker.container.list(all=True)
     app_containers = [
         container for container in containers
@@ -314,7 +314,16 @@ def _read_app_container_logs(project_name):
 
     logs = []
     for container in app_containers:
-        logs.append(container.logs(tail=500))
+        if since is None:
+            logs.append(container.logs(tail=500))
+        else:
+            output = container.logs(since=since, timestamps=True)
+            logs.append(
+                "\n".join(
+                    f"{container.name} {line}"
+                    for line in output.splitlines()
+                )
+            )
     return "\n".join(logs)
 
 
@@ -830,13 +839,15 @@ async def delete(db: Session, app_id: int, user_id: int):
             detail=str(e)
         )
 
-async def logs(db: Session, app_id: str, user_id: int):
+async def logs(db: Session, app_id: str, user_id: int, since=None):
     ''' Get logs for app services containers '''
     app = await get_app_by_id(db, app_id, user_id, include_runtime=False)
     project_name = f"{app.name}-{app.id}"
 
     try:
-        return await asyncio.to_thread(_read_app_container_logs, project_name)
+        return await asyncio.to_thread(
+            _read_app_container_logs, project_name, since
+        )
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -847,7 +858,7 @@ async def logs(db: Session, app_id: str, user_id: int):
 async def stats(db: Session, app_id: str, user_id: int):
     ''' Get stats for app services containers '''
     app = await get_app_with_docker(db, app_id, user_id)
-    app_stats = app.docker.stats()
+    app_stats = await asyncio.to_thread(app.docker.stats)
     app_stats = [
         service for service in app_stats if service.container_name.startswith(app.name)
     ]
