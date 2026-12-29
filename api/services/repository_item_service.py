@@ -1,5 +1,4 @@
 ''' Service layer for managing repository items. '''
-from api import db
 import api.db.crud.repository_item as repositoryItemCrud
 import api.db.crud.vote_crud as voteCrud
 import api.db.crud.favourite_crud as favouriteCrud

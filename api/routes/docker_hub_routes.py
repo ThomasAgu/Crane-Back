@@ -1,7 +1,7 @@
 """
 Routes for Docker Hub image search and details
 """
-from fastapi import APIRouter, Query, Path
+from fastapi import APIRouter
 from typing import List, Dict, Any
 from api.services.docker_hub_service import search_docker_images, get_image_details
 

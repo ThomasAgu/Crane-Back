@@ -60,7 +60,7 @@ def test_role_administration(db, make_user, admin, call, monkeypatch):
     assert call("DELETE", path, admin).status_code == 404
 
     rebuild = Mock(return_value=True)
-    monkeypatch.setattr("api.services.policy_update_service.update_opa_policies_from_db", rebuild)
+    monkeypatch.setattr("api.routes.permission_routes.update_opa_policies_from_db", rebuild)
     assert call("POST", "/permissions/", admin).json()["updated"] is True
 
 

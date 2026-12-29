@@ -16,8 +16,8 @@ from api.clients.docker_client import get_docker_client
 from api.config.constants import PROMETHEUS_NETWORK_NAME
 from api.services.generator_service import docker_compose_generator, docker_compose_remove, prometheus_scrape_generator, prometheus_scrape_remove
 from api.services.prometheus_sync_service import trigger_prometheus_reload
-from api.db import models, schemas
-from datetime import datetime, timedelta
+from api.db import models
+from datetime import datetime
 import re
 
 SERVICE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")

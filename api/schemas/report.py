@@ -1,7 +1,6 @@
 ''' This module contains schemas for reports '''
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
-from datetime import datetime
 
 
 class ContainerStatPoint(BaseModel):

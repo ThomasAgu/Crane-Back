@@ -3,7 +3,6 @@
 import logging
 from sqlalchemy.orm import Session
 from api.db.crud.role_crud import get_all as get_all_roles
-from api.db.crud.permission_crud import get_all as get_all_permissions
 from api.db.crud.role_crud import get_permissions_for_role as get_permissions_by_role
 import json
 
@@ -57,7 +56,6 @@ allow if {
 
     return rego
 
-import logging
 import tempfile
 
 def write_rego_file(rego_content: str):
@@ -76,7 +74,6 @@ def write_rego_file(rego_content: str):
 
 
 import re
-import json
 
 def parse_role_permissions_from_rego(rego_path: str):
     """

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Body
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from api.db.schemas import GroupCreate
 from api.db.schemas import UserGroupCreate, UserGroupRemove

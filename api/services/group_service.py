@@ -1,7 +1,5 @@
 ''' Service layer for Group operations '''
-from api import db
 import api.db.crud.group_crud as groupCrud
-import api.db.crud.user_group_crud as userGroupCrud
 
 async def get_groups_by_user_id(db, user_id: int):
     ''' Get groups associated with a user ID '''
