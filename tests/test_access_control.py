@@ -1,4 +1,6 @@
 """Who can do what through the HTTP API."""
+import json
+
 import pytest
 
 from api.db import models
@@ -112,6 +114,55 @@ def test_only_moderators_review_publications(
     db.refresh(published)
     assert published.state == {"approve": "approved", "reject": "rejected"}[action]
     assert call("POST", f"/repository/999/{action}", moderator, json=body).status_code == 404
+
+
+class TestPublishedApp:
+    @pytest.fixture
+    def secret_app(self, db, published):
+        app = db.get(models.App, published.app_id)
+        app.environment = json.dumps({"TOKEN": "secreto-app"})
+        app.services = json.dumps([{
+            "name": "web", "image": "nginx", "ports": ["8080:80"], "networks": [{"name": "red"}],
+            "environment": {"DB_PASSWORD": "secreto-servicio"},
+            "startup_scripts": [{"name": "init.sh", "content": "export K=secreto-script"}],
+        }])
+        db.add(models.CustomAlert(app_id=app.id, **ALERT))
+        db.commit()
+        return app
+
+    def test_shows_the_configuration_without_secrets(
+        self, db, people, published, secret_app, auth, call
+    ):
+        published.state = "approved"
+        db.commit()
+        for user in people:
+            response = call("GET", f"/repository/{published.id}/app", auth(user))
+            assert response.status_code == 200
+            assert "secreto" not in response.text
+            app = response.json()
+            assert (app["id"], app["name"], app["user_id"]) == (secret_app.id, "demo", people[0].id)
+            assert list(app["environment"]) == ["TOKEN"]
+            [service] = app["services"]
+            assert (service["image"], service["networks"][0]["name"]) == ("nginx", "red")
+            assert list(service["environment"]) == ["DB_PASSWORD"]
+            assert app["alerts"][0]["alert"] == "Caida"
+        db.expire_all()
+        assert "secreto-app" in secret_app.environment and "secreto-servicio" in secret_app.services
+
+    @pytest.mark.parametrize("state", ["pending", "rejected"])
+    def test_unapproved_apps_are_only_for_their_owner_and_moderators(
+        self, db, people, published, make_user, auth, call, state
+    ):
+        published.state = state
+        db.commit()
+        path = f"/repository/{published.id}/app"
+        owner, other = people
+        assert call("GET", path, auth(owner)).status_code == 200
+        assert call("GET", path, auth(make_user("mod", "OPERATOR", "USER"))).status_code == 200
+        assert call("GET", path, auth(other)).status_code == 404
+
+    def test_missing_publications(self, people, auth, call):
+        assert call("GET", "/repository/999/app", auth(people[0])).status_code == 404
 
 
 def test_users_only_publish_their_own_apps(db, people, make_app, auth, call):
