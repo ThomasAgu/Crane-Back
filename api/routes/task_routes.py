@@ -50,8 +50,8 @@ async def create_task(
   description="Delete a task by ID",
   dependencies=[Depends(verify_jwt)]
 )
-async def delete_task(task_id: int, db: Session = Depends(get_db)):
-  return await TaskService.delete_task(db, task_id)
+async def delete_task(task_id: int, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
+  return await TaskService.delete_task(db, task_id, db_user.id)
 
 @taskRouter.post(
   "/assign",
@@ -65,7 +65,7 @@ async def assign_task_to_group(
   db_user=Depends(verify_jwt), 
   db: Session = Depends(get_db)
 ):
-  return await TaskService.assign_task_to_group(db, task_group_data)
+  return await TaskService.assign_task_to_group(db, task_group_data, db_user.id)
 
 @taskRouter.post(
   "/remove/{task_group_id}",
@@ -79,6 +79,6 @@ async def remove_task_from_group(
   db_user=Depends(verify_jwt), 
   db: Session = Depends(get_db)
   ):
-  return await TaskService.remove_task_from_group(db, task_group_id)
+  return await TaskService.remove_task_from_group(db, task_group_id, db_user.id)
 
 

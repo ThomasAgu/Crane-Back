@@ -158,7 +158,7 @@ def test_responses_never_include_password_hashes(people, make_user, auth, call):
         "POST", "/groups/", professor, json={"name": "g", "member_ids": [owner.id]}
     ).json()
     responses = [
-        call("GET", f"/groups/{group['id']}", auth(member)),
+        call("GET", f"/groups/{group['id']}", professor),
         call("GET", "/groups/", auth(owner)),
         call("GET", "/users/", admin),
         call("GET", f"/users/{owner.id}", admin),
@@ -178,3 +178,66 @@ def test_users_read_their_own_tasks(make_user, auth, call):
     assert call("GET", "/tasks/", auth(professor)).json()[0]["id"] == task["id"]
     assert call("GET", "/tasks/", auth(other)).json() == []
     assert call("GET", "/tasks/999", auth(professor)).status_code == 404
+
+
+class TestGroups:
+    @pytest.fixture
+    def creator(self, make_user):
+        return make_user("creadora", "PROFESSOR")
+
+    @pytest.fixture
+    def member(self, make_user):
+        return make_user("integrante", "PROFESSOR")
+
+    @pytest.fixture
+    def outsider(self, make_user):
+        return make_user("ajeno", "PROFESSOR", "ADMIN")
+
+    @pytest.fixture
+    def group(self, db, creator, member, auth, call):
+        body = {"name": "g", "member_ids": [member.id]}
+        return call("POST", "/groups/", auth(creator), json=body).json()
+
+    def test_only_the_creator_and_members_see_a_group(
+        self, creator, member, outsider, group, auth, call
+    ):
+        path = f"/groups/{group['id']}"
+        for user in (creator, member):
+            assert call("GET", path, auth(user)).json()["created_by"] == creator.id
+            assert [item["id"] for item in call("GET", "/groups/", auth(user)).json()] == [group["id"]]
+        assert call("GET", path, auth(outsider)).status_code == 404
+        assert call("GET", "/groups/", auth(outsider)).json() == []
+
+    def test_the_creator_keeps_access_without_being_a_member(self, creator, group, auth, call):
+        headers = auth(creator)
+        body = {"user_id": creator.id, "group_id": group["id"], "role_id": 4}
+        assert call("POST", "/groups/remove_user", headers, json=body).status_code == 200
+        assert call("GET", f"/groups/{group['id']}", headers).status_code == 200
+        assert len(call("GET", "/groups/", headers).json()) == 1
+
+    def test_only_the_creator_modifies_a_group(
+        self, db, creator, member, outsider, group, auth, call
+    ):
+        task = call("POST", "/tasks/", auth(creator), json={"name": "tp1"}).json()
+        assignment = {"task_id": task["id"], "group_id": group["id"]}
+        assigned = call("POST", "/tasks/assign", auth(creator), json=assignment).json()
+        membership = {"user_id": member.id, "group_id": group["id"], "role_id": 4}
+        requests = [
+            ("POST", "/groups/add_user", {**membership, "user_id": outsider.id}),
+            ("POST", "/groups/remove_user", membership),
+            ("DELETE", f"/groups/{group['id']}", None),
+            ("POST", "/tasks/assign", assignment),
+            ("POST", f"/tasks/remove/{assigned['id']}", None),
+        ]
+        for user, status in ((member, 403), (outsider, 404)):
+            for method, path, body in requests:
+                assert call(method, path, auth(user), json=body).status_code == status, path
+            assert call("DELETE", f"/tasks/{task['id']}", auth(user)).status_code == 403
+        assert db.query(models.UserGroup).count() == 2
+        assert db.query(models.GroupTask).count() == 1
+        assert call("POST", "/tasks/remove/999", auth(creator)).status_code == 404
+
+    def test_profiles_only_show_shared_groups(self, creator, member, outsider, group, auth, call):
+        path = f"/users/{creator.id}"
+        assert len(call("GET", path, auth(member)).json()["groups"]) == 1
+        assert call("GET", path, auth(outsider)).json()["groups"] == []

@@ -13,7 +13,7 @@ async def get(db: Session = Depends(get_db)):
 
 @userRouter.get("/{user_id}", tags=["Users"], description="Get user by ID")
 async def get_user(user_id: int, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    user = await UserService.get_by_id(db, user_id)
+    user = await UserService.get_by_id(db, user_id, db_user.id)
     return user
 
 @userRouter.post("/disable/{user_id}", tags=["Users"], description="Disable a user by ID", dependencies=[Depends(verify_jwt)])

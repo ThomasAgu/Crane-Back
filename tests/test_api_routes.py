@@ -72,7 +72,7 @@ def test_groups_and_assigned_tasks(db, make_user, professor, call):
     for _ in range(2):
         assert call("POST", "/groups/add_user", professor, json=membership).status_code == 200
     assert db.query(models.UserGroup).count() == 3
-    assert call("POST", "/groups/add_user", professor, json={**membership, "group_id": 99}).json() is None
+    assert call("POST", "/groups/add_user", professor, json={**membership, "group_id": 99}).status_code == 404
 
     task = call("POST", "/tasks/", professor, json={"name": "tp1"}).json()
     assignment = {"task_id": task["id"], "group_id": group["id"], "deliver_date": "2030-01-01"}
@@ -87,7 +87,7 @@ def test_groups_and_assigned_tasks(db, make_user, professor, call):
     assert db.query(models.UserGroup).count() == 2
     for path in (f"/tasks/{task['id']}", f"/groups/{group['id']}"):
         assert call("DELETE", path, professor).json() is True
-        assert call("DELETE", path, professor).json() is False
+        assert call("DELETE", path, professor).status_code == 404
 
 
 def test_repository_votes_favourites_and_downloads(db, make_user, make_app, auth, call):

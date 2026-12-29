@@ -11,12 +11,15 @@ async def get_users(db):
     users = UserCrud.get_all(db)
     return users
 
-async def get_by_id(db, user_id: int):
-    ''' Get user by ID '''
+async def get_by_id(db, user_id: int, viewer_id: int):
+    ''' Get user by ID, with the groups that the viewer can also see '''
     user = UserCrud.get_by_id(db, user_id)
 
     # traer los grupos
-    groups = await GroupService.get_groups_by_user_id(db, user_id)
+    groups = [
+        group for group in await GroupService.get_groups_by_user_id(db, user_id)
+        if GroupService.is_visible_to(group, viewer_id)
+    ]
 
     # traer los repositorios
     repositories = await RepositoryService.get_repository_items(db, user_id)

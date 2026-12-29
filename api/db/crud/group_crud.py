@@ -1,3 +1,4 @@
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 from api.db import models, schemas
 from api.db.crud.user_group_crud import create as add_user_to_user_group, delete as remove_user_from_user_group
@@ -6,9 +7,11 @@ from api.db.crud.notification_crud import create as create_notification
 def get_groups_by_user_id(db: Session, user_id: int):
     return (
         db.query(models.Group)
-        # 1. Filtramos para que solo traiga los grupos donde está el usuario
-        .join(models.Group.user_groups)
-        .filter(models.UserGroup.user_id == user_id)
+        # 1. Filtramos para que solo traiga los grupos que creó el usuario o donde está
+        .filter(or_(
+            models.Group.created_by == user_id,
+            models.Group.user_groups.any(models.UserGroup.user_id == user_id),
+        ))
         # 2. Precargamos (Eager Loading) las relaciones anidadas tal como en tu get_by_id
         .options(
             joinedload(models.Group.user_groups).joinedload(models.UserGroup.user),
