@@ -95,6 +95,12 @@ def get_roles_by_user(db: Session, db_user: models.User):
     ''' Get roles by user '''
     return db.query(models.Role).join(models.UserRole).filter(models.UserRole.user_id == db_user.id).all()
 
+def is_admin(db: Session, user_id: int):
+    ''' Whether the user currently has the ADMIN role '''
+    return db.query(models.UserRole.id).join(
+        models.Role, models.Role.id == models.UserRole.role_id
+    ).filter(models.UserRole.user_id == user_id, models.Role.name == "ADMIN").first() is not None
+
 def assign_permission_to_role(db: Session, role_id: int, permission_id: int):
     role = db.query(models.Role).filter(models.Role.id == role_id).first()
     permission = db.query(models.Permission).filter(models. Permission.id == permission_id).first()

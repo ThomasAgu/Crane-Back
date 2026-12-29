@@ -2,6 +2,7 @@
 This module contains the service functions for user operations
 '''
 import api.db.crud.user_crud as UserCrud
+from api.db.crud.role_crud import is_admin
 import api.services.role_service as RoleService
 import api.services.group_service as GroupService
 import api.services.repository_item_service as RepositoryService
@@ -16,9 +17,10 @@ async def get_by_id(db, user_id: int, viewer_id: int):
     user = UserCrud.get_by_id(db, user_id)
 
     # traer los grupos
+    viewer_is_admin = is_admin(db, viewer_id)
     groups = [
         group for group in await GroupService.get_groups_by_user_id(db, user_id)
-        if GroupService.is_visible_to(group, viewer_id)
+        if viewer_is_admin or GroupService.is_visible_to(group, viewer_id)
     ]
 
     # traer los repositorios

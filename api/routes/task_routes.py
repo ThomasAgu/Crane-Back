@@ -17,7 +17,7 @@ taskRouter = APIRouter()
 )
 async def get_tasks(db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
   
-  return await TaskService.get_tasks_created_by_user(db, db_user.id) 
+  return await TaskService.get_visible_tasks(db, db_user.id) 
 
 @taskRouter.get(
   "/{task_id}",

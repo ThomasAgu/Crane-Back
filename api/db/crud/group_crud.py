@@ -4,6 +4,13 @@ from api.db import models, schemas
 from api.db.crud.user_group_crud import create as add_user_to_user_group, delete as remove_user_from_user_group
 from api.db.crud.notification_crud import create as create_notification
 
+def get_all(db: Session):
+    ''' Get every group with its members and tasks '''
+    return db.query(models.Group).options(
+        joinedload(models.Group.user_groups).joinedload(models.UserGroup.user),
+        joinedload(models.Group.tasks)
+    ).all()
+
 def get_groups_by_user_id(db: Session, user_id: int):
     return (
         db.query(models.Group)

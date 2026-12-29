@@ -191,7 +191,7 @@ class TestGroups:
 
     @pytest.fixture
     def outsider(self, make_user):
-        return make_user("ajeno", "PROFESSOR", "ADMIN")
+        return make_user("ajeno", "PROFESSOR")
 
     @pytest.fixture
     def group(self, db, creator, member, auth, call):
@@ -241,3 +241,23 @@ class TestGroups:
         path = f"/users/{creator.id}"
         assert len(call("GET", path, auth(member)).json()["groups"]) == 1
         assert call("GET", path, auth(outsider)).json()["groups"] == []
+
+    def test_admins_manage_every_group(self, db, creator, member, group, make_user, auth, call):
+        admin_user = make_user("admin", "ADMIN")
+        admin = auth(admin_user)
+        path = f"/groups/{group['id']}"
+        task = call("POST", "/tasks/", auth(creator), json={"name": "tp1"}).json()
+        membership = {"user_id": member.id, "group_id": group["id"], "role_id": 4}
+        assert [item["id"] for item in call("GET", "/groups/", admin).json()] == [group["id"]]
+        assert [item["id"] for item in call("GET", "/tasks/", admin).json()] == [task["id"]]
+        assert call("GET", path, admin).status_code == 200
+        assert len(call("GET", f"/users/{creator.id}", admin).json()["groups"]) == 1
+        assert call("GET", f"/users/{admin_user.id}", admin).json()["groups"] == []
+        assert call("POST", "/groups/remove_user", admin, json=membership).status_code == 200
+        assert call("POST", "/groups/add_user", admin, json=membership).status_code == 200
+        assignment = {"task_id": task["id"], "group_id": group["id"]}
+        assigned = call("POST", "/tasks/assign", admin, json=assignment).json()
+        assert call("POST", f"/tasks/remove/{assigned['id']}", admin).status_code == 200
+        assert call("DELETE", f"/tasks/{task['id']}", admin).status_code == 200
+        assert call("DELETE", path, admin).status_code == 200
+        assert db.query(models.Group).count() == db.query(models.Task).count() == 0
