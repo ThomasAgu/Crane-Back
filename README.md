@@ -77,7 +77,17 @@ pip install -r requirements.txt
 uvicorn main:app --reload
 ```
 
-Tests: `pip install pytest` y `python -m pytest tests`.
+Tests y lint, los mismos que ejecuta GitHub Actions en cada push y PR:
+
+```bash
+pip install -r requirements-dev.txt
+pytest --cov
+ruff check .
+```
+
+Los tests usan una base temporal y no se conectan a Docker, OPA ni Prometheus. Los de permisos con
+OPA real se omiten si `opa` no está instalado; en GitHub Actions siempre se ejecutan. La cobertura
+mínima está en `fail_under` de `pyproject.toml`: súbela cuando mejore, no la bajes.
 
 ### Configuración
 

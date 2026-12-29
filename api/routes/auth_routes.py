@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from api.db import schemas
 from api.db.database import SessionLocal, get_db
 from api.config.constants import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRATION_TIME_MINUTES, OPA_RBAC_CONFIG_NAME, OPA_RBAC_RULE_NAME, GOOGLE_CLIENT_ID
+import api.db.crud.app_crud as AppRepository
 import api.db.crud.user_crud as UserRepository
 from api.db.crud.role_crud import get_roles_by_user
 from api.clients.opa_client import check_policy
@@ -113,10 +114,34 @@ async def verify_jwt(request: Request, Authorization: str = Header(...), db: Ses
     payload = decode_token(Authorization, JWT_SECRET, JWT_ALGORITHM)
     user_id = payload.get("user_id")
     db_user = UserRepository.get_by_id(db, user_id)
+    roles = get_active_user_roles(db, db_user)
+    is_allowed = await verify_permissions(roles, request.url.path, request.method)
+    if not is_allowed:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return db_user
+
+
+def get_active_user_roles(db: Session, db_user):
+    ''' Get the current role names of a user, rejecting missing and disabled users '''
     if db_user is None:
         raise HTTPException(status_code=401, detail="Invalid user")
-    is_allowed = await verify_permissions(payload.get("roles"), request.url.path, request.method)
-    if not is_allowed:
+    if not db_user.is_active:
+        raise HTTPException(status_code=403, detail="User is disabled")
+    return [role.name for role in get_roles_by_user(db, db_user)]
+
+
+def get_owned_app(app_id: int, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
+    ''' Get an app only if it belongs to the authenticated user '''
+    app = AppRepository.get_by_id(db, app_id, db_user.id)
+    if not app:
+        raise HTTPException(status_code=404, detail="App not found")
+    return app
+
+
+async def verify_moderator(db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
+    ''' Verify that the user has the permission that shows the moderation tools '''
+    roles = get_active_user_roles(db, db_user)
+    if not await verify_permissions(roles, "/api/v1/repositorymoderator", "GET"):
         raise HTTPException(status_code=403, detail="Forbidden")
     return db_user
 
@@ -129,13 +154,9 @@ async def verify_jwt_for_stream(
     payload = decode_token(Authorization, JWT_SECRET, JWT_ALGORITHM)
     user_id = payload.get("user_id")
     with SessionLocal() as db:
-        db_user = UserRepository.get_by_id(db, user_id)
-        if db_user is None:
-            raise HTTPException(status_code=401, detail="Invalid user")
+        roles = get_active_user_roles(db, UserRepository.get_by_id(db, user_id))
 
-    is_allowed = await verify_permissions(
-        payload.get("roles"), request.url.path, request.method
-    )
+    is_allowed = await verify_permissions(roles, request.url.path, request.method)
     if not is_allowed:
         raise HTTPException(status_code=403, detail="Forbidden")
     return user_id

@@ -99,14 +99,14 @@ async def stream_notifications(
 
 @notificationRouter.delete('/{notification_id}', tags=["Notifications"], description="Delete a notification by ID")
 async def delete_notification(notification_id: int, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-  notification = await NotificationService.delete_notification(db, notification_id)
+  notification = await NotificationService.delete_notification(db, notification_id, db_user.id)
   if not notification:
     raise HTTPException(status_code=404, detail="Notification not found")
   return {"detail": "Notification deleted successfully"}
 
 @notificationRouter.post("/{notification_id}/read", tags=["Notifications"], description="Mark a notification as read by ID")
 async def mark_notification_as_read(notification_id: int, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-  notification = await NotificationService.mark_notification_as_read(db, notification_id)
+  notification = await NotificationService.mark_notification_as_read(db, notification_id, db_user.id)
   if not notification:
     raise HTTPException(status_code=404, detail="Notification not found")
   return {"detail": "Notification marked as read successfully"}

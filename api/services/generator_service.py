@@ -3,7 +3,6 @@ import shutil
 import copy
 from pathlib import Path
 import yaml
-from fastapi.responses import JSONResponse
 from api.config.proxy import get_config
 from api.schemas.app import App
 from api.config.constants import (TEMP_FILES_PATH, PROMETHEUS_SCRAPE_INTERVAL, TARGET_PORT,
@@ -20,7 +19,6 @@ def write_yaml(obj, path):
 
 def docker_compose_generator(app: App):
     ''' Generate docker-compose.yml file '''
-    import copy
     from pathlib import Path
     
     app = copy.deepcopy(app)

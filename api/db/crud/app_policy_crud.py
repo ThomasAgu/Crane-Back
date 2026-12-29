@@ -1,4 +1,3 @@
-from sqlalchemy.orm import Session
 from api.db.models import AppPolicy
 
 def get_by_app_id_and_alert_id(db, app_id: int, alert_id: int):

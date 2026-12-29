@@ -22,7 +22,6 @@ def get_all_permissions(skip: int = 0, limit: int = 100, db: Session = Depends(g
     dependencies=[Depends(verify_jwt)]
 )
 def save_permissions_and_roles(db: Session = Depends(get_db)):
-    from api.services.policy_update_service import update_opa_policies_from_db
 
     updated = update_opa_policies_from_db(db)
 

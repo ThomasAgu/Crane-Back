@@ -65,7 +65,7 @@ def add_permission_to_role(role_id: int, permission_id: int, db: Session = Depen
 
     return created
 
-@roleRouter.put("/{role_id}", tags=["Roles"], description="Update role", response_model=Role, dependencies=[Depends(verify_jwt)])
+@roleRouter.patch("/{role_id}", tags=["Roles"], description="Update role", response_model=Role, dependencies=[Depends(verify_jwt)])
 def update_role(role_id: int, role: RoleUpdate, db: Session = Depends(get_db)):
     updated_role = update(db, role_id, role)
     if not updated_role:

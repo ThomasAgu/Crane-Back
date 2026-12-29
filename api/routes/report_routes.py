@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from api.db import models
 from api.db.crud.app_crud import get_by_id as get_app_by_id
 from api.db.database import SessionLocal, get_db
-from api.routes.auth_routes import verify_jwt, verify_jwt_for_stream
+from api.routes.auth_routes import get_owned_app, verify_jwt_for_stream
 import api.services.report_service as ReportService
 from api.services.sse_service import format_sse
 
@@ -52,7 +52,7 @@ def _get_alerts_after(app_id: int, after_id: int):
 @reportRouter.get("/{app_id}/stats", tags=["Reports"], 
                   description="Get historical container stats for an app",
                   response_model_exclude_none=True, 
-                  dependencies=[Depends(verify_jwt)])
+                  dependencies=[Depends(get_owned_app)])
 async def get_stats_report(
     app_id: int,
     time_range: str = Query('1h', regex='^(1h|1d|1w|1m)$'),
@@ -71,7 +71,7 @@ async def get_stats_report(
 @reportRouter.get("/{app_id}/alerts", tags=["Reports"],
                   description="Get alert history for an app",
                   response_model_exclude_none=True,
-                  dependencies=[Depends(verify_jwt)])
+                  dependencies=[Depends(get_owned_app)])
 async def get_alerts_report(
     app_id: int,
     time_range: str = Query('1h', regex='^(1h|1d|1w|1m)$'),
@@ -143,7 +143,7 @@ async def stream_alerts(
 @reportRouter.get("/{app_id}/alerts/active", tags=["Reports"],
                   description="Get currently active alerts for an app",
                   response_model_exclude_none=True,
-                  dependencies=[Depends(verify_jwt)])
+                  dependencies=[Depends(get_owned_app)])
 async def get_active_alerts(
     app_id: int,
     db: Session = Depends(get_db)
@@ -159,7 +159,7 @@ async def get_active_alerts(
 @reportRouter.get("/{app_id}/combined", tags=["Reports"],
                   description="Get combined stats and alerts report",
                   response_model_exclude_none=True,
-                  dependencies=[Depends(verify_jwt)])
+                  dependencies=[Depends(get_owned_app)])
 async def get_combined_report(
     app_id: int,
     time_range: str = Query('1h', regex='^(1h|1d|1w|1m)$'),

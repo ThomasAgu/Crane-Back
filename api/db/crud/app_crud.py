@@ -2,10 +2,7 @@ import json
 from datetime import datetime
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_
-from starlette import status
-from starlette.exceptions import HTTPException
 from api.db import models, schemas
-from api.db.models import RepositoryItem
 
 def get_by_name(db: Session, name: str, user_id: int = None):
     ''' Get app by name '''

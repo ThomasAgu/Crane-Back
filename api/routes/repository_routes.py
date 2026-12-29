@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from api.db.database import get_db
-from api.routes.auth_routes import verify_jwt
+from api.routes.auth_routes import get_owned_app, verify_jwt, verify_moderator
 from api.schemas import repository_item 
 from api.services import repository_item_service as RepositoryItemService   
 repositoryRouter = APIRouter()
@@ -77,15 +77,17 @@ async def download_repository_item(repository_item_id: int, db_user=Depends(veri
 )
 async def create_repository_item(
     item: repository_item.RepositoryItemCreate, 
+    db_user=Depends(verify_jwt),
     db: Session = Depends(get_db)
 ):
+    get_owned_app(item.app_id, db_user, db)
     return await RepositoryItemService.create_repository_item(
         db,
         item.name,
         item.description,
         item.services,
         item.app_id,
-        item.user_id
+        db_user.id
     )
 
 @repositoryRouter.patch(
@@ -97,15 +99,17 @@ async def create_repository_item(
 )
 async def update_repository_item(
     item: repository_item.RepositoryItemCreate,
+    db_user=Depends(verify_jwt),
     db:  Session = Depends(get_db)
 ): 
+    get_owned_app(item.app_id, db_user, db)
     return await RepositoryItemService.update_repository_item(
         db,
         item.name,
         item.description,
         item.services,
         item.app_id,
-        item.user_id
+        db_user.id
     )
 
 @repositoryRouter.post(
@@ -113,7 +117,7 @@ async def update_repository_item(
     tags=["Repository Items"],
     description="Approve a repository item",
     response_model_exclude_none=True,
-    dependencies=[Depends(verify_jwt)]
+    dependencies=[Depends(verify_moderator)]
 )
 async def approve_repository_item(repository_item_id: int, db: Session = Depends(get_db)):
     return await RepositoryItemService.approve_repository_item(db, repository_item_id)
@@ -123,7 +127,7 @@ async def approve_repository_item(repository_item_id: int, db: Session = Depends
     tags=["Repository Items"],
     description="Reject a repository item with a message",
     response_model_exclude_none=True,
-    dependencies=[Depends(verify_jwt)]
+    dependencies=[Depends(verify_moderator)]
 )
 async def reject_repository_item(
     repository_item_id: int,

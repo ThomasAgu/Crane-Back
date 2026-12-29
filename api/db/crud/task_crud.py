@@ -1,6 +1,10 @@
 from sqlalchemy.orm import Session
 from api.db import models, schemas
 
+def get_all(db: Session):
+    ''' Get every task '''
+    return db.query(models.Task).all()
+
 def get_tasks_by_user_id(db: Session, user_id: int):
     return (
         db.query(models.Task)

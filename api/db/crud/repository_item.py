@@ -1,7 +1,6 @@
 '''This module contaiuns the CRUD opertation for the StoreItem model'''
 
 from sqlalchemy import case, func
-from sqlalchemy import func
 from api.db import models
 from api.db.crud.mapper.repository import map_repository_item_result
 from api.db.crud.app_crud import get_by_id as get_app_by_id

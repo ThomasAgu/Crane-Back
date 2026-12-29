@@ -1,5 +1,4 @@
 ''' Service layer for managing repository items. '''
-from api import db
 import api.db.crud.repository_item as repositoryItemCrud
 import api.db.crud.vote_crud as voteCrud
 import api.db.crud.favourite_crud as favouriteCrud
@@ -103,6 +102,7 @@ async def create_repository_item(db, name: str, description: str, services: str,
         description=f"Your repository item '{repository_item.name}' is pending approval!"
     )
     notificationCrud.create(db, notification=notification_data)
+    db.refresh(repository_item)
     return repository_item
 
 async def update_repository_item(db, name: str, description: str, services: str, app_id: int, user_id: int):
@@ -143,7 +143,7 @@ async def update_repository_item(db, name: str, description: str, services: str,
         description=f"The repository item '{repository_item.name}' was modified and needs to be re-approved."
     )
     notificationCrud.create(db, notification=notification_data)
-    
+    db.refresh(repository_item)
     return repository_item
 
 async def approve_repository_item(db, repository_item_id: int):
@@ -171,6 +171,7 @@ async def approve_repository_item(db, repository_item_id: int):
         description=f"Your repository item '{repository_item.name}' has been approved!"
     )
     notificationCrud.create(db, notification=notification_data)
+    db.refresh(repository_item)
     return repository_item
 
 async def reject_repository_item(db, repository_item_id: int, message: str):
@@ -200,6 +201,7 @@ async def reject_repository_item(db, repository_item_id: int, message: str):
         description=message
     )
     notificationCrud.create(db, notification=notification_data)
+    db.refresh(repository_item)
     return repository_item
 
 async def delete_repository_item(db, repository_item_id: int, user_id: int):

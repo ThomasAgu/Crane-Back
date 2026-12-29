@@ -26,6 +26,12 @@ class User(Base):
     
     roles = relationship("UserRole", back_populates="user")
 
+    def __iter__(self):
+        ''' Fields FastAPI includes when it serializes a user: everything but the password '''
+        for column in self.__table__.columns:
+            if column.name != "password":
+                yield column.name, getattr(self, column.name)
+
 
 class Role(Base):
     ''' This class defines the role model '''
