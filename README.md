@@ -79,10 +79,17 @@ Cuando exista ese override, los webhooks de esa alerta global se ignoran para
 esa aplicación en el historial y en la ejecución de acciones; la regla custom
 conserva su propia expresión, duración y acciones. Si el campo se omite o es
 nulo, ambas alertas funcionan independientemente.
+Los reportes de escenarios también omiten esa alerta global para mantener el
+mismo comportamiento. Esto no modifica ni resuelve la regla en Prometheus o
+Alertmanager: allí seguirá activa mientras su propia expresión siga siendo
+verdadera.
 
 Configura `PROMETHEUS_URL` para instalaciones personalizadas. El Compose raíz
 configura `http://prometheus:9090` dentro de la red del sistema; al ejecutar la
 API en el host, el valor predeterminado es `http://localhost:9090`.
+El recolector de escenarios usa `ALERTMANAGER_API_URL`; Compose la configura
+como `http://alertmanager:9093/api/v2/alerts` y, al ejecutar la API en el host,
+el valor predeterminado es `http://localhost:9093/api/v2/alerts`.
 Los contenedores de aplicaciones existentes deben redeplegarse una vez para
 obtener las etiquetas de aplicación y conectarse a la red administrada por el
 Compose raíz.
@@ -138,8 +145,49 @@ ejecutará el motor correspondiente.
 
 ### Flujo de una petición
 
-El endpoint `POST /api/v1/scenario/{scenario_id}/app/{app_id}` ejecuta el
-siguiente flujo:
+El endpoint `POST /api/v1/scenario/app/{app_id}/execute` ejecuta el siguiente
+flujo. Requiere el JWT del usuario propietario de la aplicación y acepta el ID
+del escenario devuelto por `GET /api/v1/scenario/`, `target_scope` (`service` o
+`application`) y parámetros acotados. `service` es el default; si se omite
+`service_name`, se usa el primer servicio configurado en la aplicación:
+
+```http
+POST /api/v1/scenario/app/1/execute
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "scenario_id": 1,
+  "target_scope": "service",
+  "service_name": "whoami",
+  "duration_seconds": 30,
+  "parameters": {
+    "latency_ms": 250
+  }
+}
+```
+
+Con `target_scope: "application"` se omite `service_name`. Los escenarios de
+chaos afectan todas las réplicas en ejecución de los servicios declarados por
+la app y el `traefik-proxy` del proyecto. Para escenarios de stress, las
+solicitudes pasan por el proxy usando el primer host configurado en la app. El
+proxy se etiqueta con el ID/rol de la app y usa `unless-stopped`; los despliegues
+existentes deben redeployarse para recibir estos cambios. El escenario
+`dependency_latency` requiere `target_scope: "service"`.
+
+La respuesta JSON incluye `metadata`, `execution` (eventos, duración y error),
+`stress_metrics` cuando corresponde, `alert_summary` y `verdict`. La petición
+permanece abierta hasta completar el escenario. El endpoint anterior
+`POST /api/v1/scenario/{scenario_id}/app/{app_id}` permanece disponible con
+valores predeterminados.
+
+La duración permitida es de 5 a 300 segundos. La ejecución valida los
+parámetros según el escenario (por ejemplo, hasta 50 usuarios concurrentes,
+payloads de hasta 256 KiB y presión de memoria de hasta 512 MiB). Para
+`dependency_latency`, `parameters.dependency_name` debe identificar otro
+servicio de la misma aplicación. Se rechazan servicios ajenos a la app,
+funciones no incluidas en el catálogo y parámetros desconocidos. El reporte se
+devuelve al finalizar y no se persiste como historial.
 
 ```mermaid
 sequenceDiagram
@@ -156,11 +204,11 @@ sequenceDiagram
         participant Motor as ChaosEngine o StressEngine
         participant Reporte as ReportGenerator
 
-        Cliente->>Ruta: POST /api/v1/scenario/{scenario_id}/app/{app_id}
-        Ruta->>Servicio: manage_scenario(db, scenario_id, app_id)
-        Servicio->>DB: Buscar escenario y aplicación
+        Cliente->>Ruta: POST /api/v1/scenario/app/{app_id}/execute
+        Ruta->>Servicio: manage_scenario(db, scenario_id, app_id, user_id, options)
+        Servicio->>DB: Buscar escenario y aplicación del usuario
         DB-->>Servicio: Modelos Scenario y App
-        Servicio->>Manager: execute(scenario, app)
+        Servicio->>Manager: execute(scenario, app, options)
         Manager->>Resolver: resolve(app_name, project_name)
         Resolver->>Docker: Buscar contenedor activo y obtener red/puertos
         Docker-->>Resolver: Contenedor y datos de conexión
@@ -169,8 +217,9 @@ sequenceDiagram
         par Captura durante la ejecución
                 Manager->>Alertas: start()
                 loop Cada 5 segundos
-                        Alertas->>AM: GET /api/v2/alerts (filtro job)
+                        Alertas->>AM: GET /api/v2/alerts
                         AM-->>Alertas: Alertas actuales
+                        Alertas->>Alertas: Filtrar por app_id o job runtime
                 end
         and Aplicar escenario
                 alt category = chaos
@@ -190,36 +239,65 @@ sequenceDiagram
 
 ### Responsabilidades de los componentes
 
-- **`scenario_routes.py`** expone la operación HTTP y delega la ejecución al
-    servicio. El prefijo `/api` se configura en `main.py`.
+- **`scenario_routes.py`** expone la operación HTTP autenticada y delega la
+    ejecución al servicio. El prefijo `/api` se configura en `main.py`.
 - **`scenario_service.py`** consulta el escenario y la aplicación mediante
-    `scenario_crud.get_by_id` y `app_crud.get_by_id`. Devuelve `404` si no existe
-    alguno de los dos; si existen, llama al manager y convierte su reporte a un
+    `scenario_crud.get_by_id` y `app_crud.get_by_id`, limitando la aplicación al
+    usuario autenticado y el objetivo a uno de sus servicios. Devuelve `404` si
+    no existe alguno de los dos y convierte el reporte del manager en un
     diccionario para la respuesta.
 - **`ExecutionManager`** normaliza el escenario en `ScenarioParams` y la app en
     `AppContext`, valida los datos y elige el motor por `category`. También
     garantiza que el recolector se detenga con `finally` y coordina la generación
     del reporte.
 - **`DockerResolver`** usa el cliente compartido de Docker para localizar un
-    contenedor activo del servicio, consultar sus redes y puertos, y construir la
-    URL que recibirá el motor de carga. Si no encuentra contenedor devuelve `404`;
-    si no puede construir una URL utilizable devuelve `422`.
+    contenedor activo por las etiquetas exactas de proyecto Compose y servicio,
+    consultar sus redes y puertos, y construir la URL que recibirá el motor de
+    carga. No busca contenedores por coincidencia parcial. Si no encuentra
+    contenedor devuelve `404`; si no puede construir una URL utilizable devuelve
+    `422`.
 - **`ChaosEngine`** ejecuta el método indicado por `function_name` dentro del
-    contenedor mediante Docker. Sus escenarios aplican fallos de red con `tc`,
-    presión de CPU/memoria/disco con `stress-ng` o acciones de ciclo de vida como
-    pausar, reiniciar o terminar el contenedor.
+    contenedor mediante Docker. Los escenarios de CPU, memoria y disco ejecutan
+    `stress-ng` en un contenedor auxiliar `alexeiled/stress-ng:latest`, porque
+    las imágenes de las aplicaciones no necesariamente incluyen ese binario.
+    El helper se limita en CPU, memoria y procesos y se elimina al terminar; la
+    carga compite en el host, pero no se contabiliza como CPU/memoria propia del
+    contenedor de la app. Los escenarios de red ejecutan `tc` en un contenedor
+    auxiliar `nicolaka/netshoot:v0.13` que comparte el namespace de red del
+    servicio; así no requieren que la imagen de la aplicación incluya `tc`.
+    Docker descarga la imagen auxiliar cuando no está disponible localmente. Se
+    pueden cambiar las imágenes con `CHAOS_STRESS_TOOLS_IMAGE` y
+    `CHAOS_NETWORK_TOOLS_IMAGE`. La operación requiere acceso al daemon Docker
+    y capacidad `NET_ADMIN` para el helper de red. Antes de reemplazar la
+    disciplina raíz, verifica que sea la predeterminada `noqueue`, y elimina la
+    regla `tc` al terminar el escenario.
 - **`StressEngine`** ejecuta escenarios de Locust contra la URL resuelta, por
     ejemplo carga lineal, tráfico en pico o carga sostenida. Locust corre en un
-    thread executor para no bloquear el event loop de FastAPI y produce métricas
-    como solicitudes, tasa de error y latencias.
+    proceso hijo aislado para que gevent no aplique monkey-patching al proceso
+    FastAPI; devuelve sus métricas al reporte mediante JSON.
 - **`AlertCollector`** consulta AlertManager en segundo plano cada cinco segundos
-    mientras corre el motor. Registra eventos de alerta y evita repetir la misma
-    huella en el mismo estado. Un fallo de conexión se registra y no detiene el
-    bucle de captura.
+    mientras corre el motor. Obtiene las alertas activas y las correlaciona por
+    `app_id` o por el job runtime (`nombre-id`), evitando perder alertas de reglas
+    globales y de contenedor sin mezclar alertas de otras aplicaciones. Al
+    terminar, el reporte combina esta captura con el historial persistido por el
+    webhook de alertas. `kill_container` y `restart_loop` esperan hasta
+    `SCENARIO_ALERT_SETTLE_TIMEOUT_SECONDS` (60s por defecto) por una transición
+    esperada; si no llega, el reporte marca el resultado como `FAILED` y explica
+    el timeout. La espera termina antes cuando las alertas llegan y se estabilizan.
+- **`docker_metrics_exporter.py`** publica `container_up` para todos los
+    contenedores etiquetados de aplicaciones, incluidos los detenidos, y
+    `container_restart_count` para identificar reinicios automáticos. La regla
+    `container_down` alerta si el contenedor permanece detenido; `container_restarted`
+    registra reinicios breves que se recuperan mediante la política de Docker.
+    Ambas se correlacionan por `app_id` y servicio. `service_down` por sí sola
+    solo detecta que falle el scrape del target Prometheus.
 - **`ReportGenerator`** combina metadatos, resultado del motor, métricas de carga
     (si el escenario es `stress`) y alertas. Calcula `PASSED`, `DEGRADED` o
     `FAILED` según el éxito del motor, los umbrales de rendimiento y las alertas
-    activas. Finalmente, `ScenarioReport.to_dict()` forma el JSON de respuesta.
+    inesperadas que sigan activas. Las alertas esperadas se conservan en el
+    reporte como evidencia, sin convertir por sí solas el escenario en fallo;
+    para cada fingerprint se considera su transición más reciente. Finalmente,
+    `ScenarioReport.to_dict()` forma el JSON de respuesta.
 
 El reporte de ejecución se genera al terminar cada petición y se devuelve al
 cliente; esta ruta no lo guarda como historial en la base de datos. Es distinto

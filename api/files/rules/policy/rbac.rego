@@ -35,6 +35,8 @@ role_permissions := {
         {"action": "POST", "object": "TASKS", "description": "Crear y publicar tareas para los estudiantes"},
     ],
     "USER": [
+        {"action": "GET", "object": "SCENARIO", "description": "Consultar el catálogo de escenarios disponibles"},
+        {"action": "POST", "object": "SCENARIO", "description": "Ejecutar escenarios de prueba en aplicaciones propias"},
         {"action": "GET", "object": "APPS", "description": "Consultar o listar aplicaciones disponibles"},
         {"action": "POST", "object": "APPS", "description": "Crear o registrar una nueva aplicación propia"},
         {"action": "PATCH", "object": "APPS", "description": "Actualizar parcialmente datos de aplicaciones propias"},

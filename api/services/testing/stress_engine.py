@@ -12,20 +12,15 @@ Dependencias:
 """
 
 import asyncio
+import json
 import logging
+import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Optional
 
-from locust import HttpUser, task, between, constant
-from locust.env import Environment
-from locust.stats import stats_printer, stats_history
-from locust.log import setup_logging
-
 logger = logging.getLogger(__name__)
-setup_logging("WARNING", None)
-
-
 
 @dataclass
 class StressResult:
@@ -65,54 +60,6 @@ class StressResult:
 
 
 # ---------------------------------------------------------------------------
-# Usuarios Locust genéricos (se parametrizan dinámicamente)
-# ---------------------------------------------------------------------------
-
-class _GenericGetUser(HttpUser):
-    """Usuario que hace GET / a intervalos regulares."""
-    wait_time = between(0.5, 1.5)
-    abstract = True
-
-    @task
-    def index(self):
-        self.client.get("/")
-
-
-class _HeavyPayloadUser(HttpUser):
-    """Usuario que envía POSTs con payloads grandes."""
-    wait_time = between(1, 2)
-    abstract = True
-    payload_size_kb: int = 512
-
-    @task
-    def post_large(self):
-        data = "x" * (self.payload_size_kb * 1024)
-        self.client.post("/", data=data, headers={"Content-Type": "text/plain"})
-
-
-class _CpuBoundUser(HttpUser):
-    """Usuario orientado a endpoints CPU-intensivos."""
-    wait_time = constant(0.1)
-    abstract = True
-    cpu_endpoint: str = "/cpu"
-
-    @task
-    def cpu_task(self):
-        self.client.get(self.cpu_endpoint)
-
-
-class _IoBoundUser(HttpUser):
-    """Usuario orientado a endpoints I/O-intensivos."""
-    wait_time = constant(0.2)
-    abstract = True
-    io_endpoint: str = "/io"
-
-    @task
-    def io_task(self):
-        self.client.get(self.io_endpoint)
-
-
-# ---------------------------------------------------------------------------
 # Motor principal
 # ---------------------------------------------------------------------------
 
@@ -128,11 +75,12 @@ class StressEngine:
     DEFAULT_DURATION = 60
     DEFAULT_USERS = 10
 
-    def __init__(self, host: str):
+    def __init__(self, host: str, host_header: Optional[str] = None):
         # Asegurar que el host tenga esquema
         if not host.startswith("http"):
             host = f"http://{host}"
         self.host = host
+        self.host_header = host_header
 
     # ------------------------------------------------------------------
     # API pública
@@ -190,7 +138,7 @@ class StressEngine:
         result.add_event(f"Carga lineal: 0 → {max_users} usuarios a {spawn_rate}/s")
         await self._run_locust(
             result,
-            user_class=_GenericGetUser,
+            user_type="get",
             users=max_users,
             spawn_rate=spawn_rate,
             duration=duration,
@@ -200,15 +148,15 @@ class StressEngine:
         self,
         result: StressResult,
         duration: int = DEFAULT_DURATION,
-        peak_users: int = 200,
-        spawn_rate: float = 50.0,
+        peak_users: int = 50,
+        spawn_rate: float = 10.0,
         **_,
     ):
         """Traffic Spike — pico repentino de tráfico."""
         result.add_event(f"Spike: {peak_users} usuarios a {spawn_rate}/s por {duration}s")
         await self._run_locust(
             result,
-            user_class=_GenericGetUser,
+            user_type="get",
             users=peak_users,
             spawn_rate=spawn_rate,
             duration=duration,
@@ -225,7 +173,7 @@ class StressEngine:
         result.add_event(f"Soak test: {users} usuarios sostenidos por {duration}s")
         await self._run_locust(
             result,
-            user_class=_GenericGetUser,
+            user_type="get",
             users=users,
             spawn_rate=users,  # todos a la vez
             duration=duration,
@@ -241,12 +189,11 @@ class StressEngine:
     ):
         """CPU-bound Traffic — solicitudes CPU-intensivas."""
 
-        class _User(_CpuBoundUser):
-            cpu_endpoint = endpoint
-            abstract = False
-
         result.add_event(f"CPU-bound: {users} usuarios → {endpoint}")
-        await self._run_locust(result, user_class=_User, users=users, spawn_rate=users, duration=duration)
+        await self._run_locust(
+            result, user_type="cpu", users=users, spawn_rate=users,
+            duration=duration, endpoint=endpoint,
+        )
 
     async def io_bound(
         self,
@@ -258,35 +205,33 @@ class StressEngine:
     ):
         """IO-bound Traffic — solicitudes I/O-intensivas."""
 
-        class _User(_IoBoundUser):
-            io_endpoint = endpoint
-            abstract = False
-
         result.add_event(f"IO-bound: {users} usuarios → {endpoint}")
-        await self._run_locust(result, user_class=_User, users=users, spawn_rate=users, duration=duration)
+        await self._run_locust(
+            result, user_type="io", users=users, spawn_rate=users,
+            duration=duration, endpoint=endpoint,
+        )
 
     async def large_payload(
         self,
         result: StressResult,
         duration: int = DEFAULT_DURATION,
         users: int = 10,
-        payload_kb: int = 512,
+        payload_kb: int = 256,
         **_,
     ):
         """Large Payload Requests — payloads grandes para estresar la red."""
 
-        class _User(_HeavyPayloadUser):
-            payload_size_kb = payload_kb
-            abstract = False
-
         result.add_event(f"Large payload: {users} usuarios, {payload_kb}KB por request")
-        await self._run_locust(result, user_class=_User, users=users, spawn_rate=users, duration=duration)
+        await self._run_locust(
+            result, user_type="large_payload", users=users,
+            spawn_rate=users, duration=duration, payload_kb=payload_kb,
+        )
 
     async def spike_plateau(
         self,
         result: StressResult,
         duration: int = DEFAULT_DURATION,
-        peak_users: int = 150,
+        peak_users: int = 50,
         plateau_users: int = 50,
         **_,
     ):
@@ -296,13 +241,13 @@ class StressEngine:
 
         result.add_event(f"Spike: {peak_users} usuarios por {spike_duration}s")
         await self._run_locust(
-            result, user_class=_GenericGetUser,
-            users=peak_users, spawn_rate=50, duration=spike_duration,
+            result, user_type="get",
+            users=peak_users, spawn_rate=10, duration=spike_duration,
         )
 
         result.add_event(f"Plateau: {plateau_users} usuarios por {plateau_duration}s")
         await self._run_locust(
-            result, user_class=_GenericGetUser,
+            result, user_type="get",
             users=plateau_users, spawn_rate=plateau_users, duration=plateau_duration,
             accumulate=True,
         )
@@ -312,7 +257,7 @@ class StressEngine:
         result: StressResult,
         duration: int = DEFAULT_DURATION,
         min_users: int = 10,
-        max_users: int = 100,
+        max_users: int = 50,
         steps: int = 4,
         **_,
     ):
@@ -324,7 +269,7 @@ class StressEngine:
             users = min_users + (step_delta * i)
             result.add_event(f"Paso {i + 1}/{steps}: {users} usuarios por {step_duration}s")
             await self._run_locust(
-                result, user_class=_GenericGetUser,
+                result, user_type="get",
                 users=users, spawn_rate=users, duration=step_duration,
                 accumulate=True,
             )
@@ -336,76 +281,97 @@ class StressEngine:
     async def _run_locust(
         self,
         result: StressResult,
-        user_class,
+        user_type: str,
         users: int,
         spawn_rate: float,
         duration: int,
         accumulate: bool = False,
+        endpoint: str = "/",
+        payload_kb: int = 1,
     ):
         """
-        Ejecuta Locust en modo programático (sin web UI) en un thread pool
-        para no bloquear el event loop de FastAPI.
+        Ejecuta Locust en un proceso aislado para evitar monkey-patching
+        del proceso de FastAPI.
 
         Args:
             accumulate: si True, suma las métricas a las existentes en lugar de reemplazarlas.
         """
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         await loop.run_in_executor(
             None,
             self._locust_blocking,
             result,
-            user_class,
+            user_type,
             users,
             spawn_rate,
             duration,
             accumulate,
+            endpoint,
+            payload_kb,
         )
 
     def _locust_blocking(
         self,
         result: StressResult,
-        user_class,
+        user_type: str,
         users: int,
         spawn_rate: float,
         duration: int,
         accumulate: bool,
+        endpoint: str,
+        payload_kb: int,
     ):
-        """Bloque síncrono que corre Locust. Se ejecuta en un thread separado."""
-        # Forzar abstract = False para poder instanciarlo
-        if getattr(user_class, "abstract", False):
-            user_class = type(user_class.__name__, (user_class,), {"abstract": False, "host": self.host})
-        else:
-            user_class.host = self.host
-
-        env = Environment(user_classes=[user_class], host=self.host)
-        env.create_local_runner()
-
-        env.runner.start(user_count=users, spawn_rate=spawn_rate)
-        time.sleep(duration)
-        env.runner.quit()
-
-        # Recolectar métricas
-        stats = env.runner.stats
-        total = stats.total
+        """Run the isolated Locust worker and merge its JSON metrics."""
+        request = {
+            "host": self.host,
+            "user_type": user_type,
+            "users": users,
+            "spawn_rate": spawn_rate,
+            "duration": duration,
+            "endpoint": endpoint,
+            "payload_kb": payload_kb,
+            "host_header": self.host_header,
+        }
+        completed = subprocess.run(
+            [sys.executable, "-m", "api.services.testing.locust_worker"],
+            input=json.dumps(request),
+            capture_output=True,
+            text=True,
+            timeout=duration + 60,
+            check=False,
+        )
+        if completed.returncode:
+            output = (completed.stderr or completed.stdout).strip()
+            raise RuntimeError(
+                f"Locust worker failed ({completed.returncode}): "
+                f"{output or 'no output'}"
+            )
+        try:
+            metrics = json.loads(completed.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Locust worker returned invalid metrics.") from exc
 
         if not accumulate:
-            result.total_requests = total.num_requests
-            result.failed_requests = total.num_failures
-            result.avg_response_time_ms = round(total.avg_response_time, 2)
-            result.max_response_time_ms = round(total.max_response_time, 2)
-            result.requests_per_second = round(total.current_rps, 2)
-            result.p95_response_time_ms = round(total.get_response_time_percentile(0.95) or 0, 2)
-            result.p99_response_time_ms = round(total.get_response_time_percentile(0.99) or 0, 2)
+            result.total_requests = metrics["total_requests"]
+            result.failed_requests = metrics["failed_requests"]
+            result.avg_response_time_ms = metrics["avg_response_time_ms"]
+            result.max_response_time_ms = metrics["max_response_time_ms"]
+            result.requests_per_second = metrics["requests_per_second"]
+            result.p95_response_time_ms = metrics["p95_response_time_ms"]
+            result.p99_response_time_ms = metrics["p99_response_time_ms"]
         else:
-            result.total_requests += total.num_requests
-            result.failed_requests += total.num_failures
+            result.total_requests += metrics["total_requests"]
+            result.failed_requests += metrics["failed_requests"]
             # Promediar tiempos de respuesta
             result.avg_response_time_ms = round(
-                (result.avg_response_time_ms + total.avg_response_time) / 2, 2
+                (result.avg_response_time_ms + metrics["avg_response_time_ms"]) / 2, 2
             )
-            result.max_response_time_ms = max(result.max_response_time_ms, total.max_response_time)
+            result.max_response_time_ms = max(
+                result.max_response_time_ms,
+                metrics["max_response_time_ms"],
+            )
             result.requests_per_second = round(
-                (result.requests_per_second + total.current_rps) / 2, 2
+                (result.requests_per_second + metrics["requests_per_second"]) / 2, 2
             )
 
         # Calcular tasa de error
@@ -415,11 +381,11 @@ class StressEngine:
             )
 
         # Stats por endpoint
-        for name, entry in stats.entries.items():
+        for endpoint_stats in metrics["per_endpoint_stats"]:
             result.per_endpoint_stats.append({
-                "endpoint": name,
-                "requests": entry.num_requests,
-                "failures": entry.num_failures,
-                "avg_ms": round(entry.avg_response_time, 2),
-                "p95_ms": round(entry.get_response_time_percentile(0.95) or 0, 2),
+                "endpoint": endpoint_stats["endpoint"],
+                "requests": endpoint_stats["requests"],
+                "failures": endpoint_stats["failures"],
+                "avg_ms": endpoint_stats["avg_ms"],
+                "p95_ms": endpoint_stats["p95_ms"],
             })

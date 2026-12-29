@@ -31,6 +31,10 @@ def docker_compose_generator(app: App):
 
     if not proxy:
         raise ValueError("Wrong proxy config detected")
+    proxy.setdefault("labels", {}).update({
+        "crane_app_id": str(app.id),
+        "crane_service": "application",
+    })
 
     # Carpeta base para esta aplicación en particular
     app_dir = Path.cwd() / TEMP_FILES_PATH / app.name
@@ -50,7 +54,9 @@ def docker_compose_generator(app: App):
                     'command': proxy['command'],
                     'ports': proxy['ports'],
                     'volumes': proxy['volumes'],
-                    'networks': proxy['networks']
+                    'networks': proxy['networks'],
+                    'labels': proxy['labels'],
+                    'restart': proxy.get('restart', 'unless-stopped'),
                 }
             }
         }

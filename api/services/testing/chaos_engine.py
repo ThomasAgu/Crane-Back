@@ -14,6 +14,8 @@ Dependencias:
 
 import asyncio
 import logging
+import os
+import subprocess
 import time
 from dataclasses import dataclass, field
 from typing import Optional
@@ -24,6 +26,14 @@ from python_on_whales.exceptions import NoSuchContainer
 from api.clients.docker_client import get_docker_client
 
 logger = logging.getLogger(__name__)
+NETWORK_TOOLS_IMAGE = os.getenv(
+    "CHAOS_NETWORK_TOOLS_IMAGE",
+    "nicolaka/netshoot:v0.13",
+)
+STRESS_TOOLS_IMAGE = os.getenv(
+    "CHAOS_STRESS_TOOLS_IMAGE",
+    "alexeiled/stress-ng:latest",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -67,13 +77,23 @@ class ChaosEngine:
     usando python-on-whales igual que el resto del proyecto.
 
     Uso:
-        engine = ChaosEngine(container_name="api", project_name="mi_proyecto")
+        engine = ChaosEngine(
+            container_id="abc123",
+            container_name="mi_proyecto-api-1",
+            project_name="mi_proyecto",
+        )
         result = await engine.run("cpu_stress", duration=30)
     """
 
     DEFAULT_DURATION = 30
 
-    def __init__(self, container_name: str, project_name: str):
+    def __init__(
+        self,
+        container_id: str,
+        container_name: str,
+        project_name: str,
+    ):
+        self.container_id = container_id
         self.container_name = container_name
         self.project_name = project_name
         self._client: Optional[DockerClient] = None
@@ -110,7 +130,7 @@ class ChaosEngine:
         )
 
         handler = getattr(self, function_name, None)
-        if handler is None:
+        if handler is None or function_name.startswith("_"):
             result.finish(
                 success=False,
                 error=f"Función '{function_name}' no encontrada en ChaosEngine.",
@@ -148,10 +168,16 @@ class ChaosEngine:
         """Network Latency Spike — agrega latencia artificial con `tc netem`."""
         iface = "eth0"
         result.add_event(f"Agregando {latency_ms}ms de latencia en {iface}")
-        self._exec(client, container, f"tc qdisc add dev {iface} root netem delay {latency_ms}ms")
-        await asyncio.sleep(duration)
-        result.add_event("Revirtiendo latencia de red")
-        self._exec(client, container, f"tc qdisc del dev {iface} root")
+        await self._apply_network_qdisc(
+            client,
+            container,
+            ["qdisc", "replace", "dev", iface, "root", "netem", "delay", f"{latency_ms}ms"],
+        )
+        try:
+            await asyncio.sleep(duration)
+        finally:
+            result.add_event("Revirtiendo latencia de red")
+            await self._run_tc(client, container, ["qdisc", "del", "dev", iface, "root"])
 
     async def packet_loss(
         self,
@@ -165,10 +191,16 @@ class ChaosEngine:
         """Packet Loss Injection — introduce pérdida de paquetes con `tc netem`."""
         iface = "eth0"
         result.add_event(f"Activando {loss_pct}% de pérdida de paquetes en {iface}")
-        self._exec(client, container, f"tc qdisc add dev {iface} root netem loss {loss_pct}%")
-        await asyncio.sleep(duration)
-        result.add_event("Revirtiendo pérdida de paquetes")
-        self._exec(client, container, f"tc qdisc del dev {iface} root")
+        await self._apply_network_qdisc(
+            client,
+            container,
+            ["qdisc", "replace", "dev", iface, "root", "netem", "loss", f"{loss_pct}%"],
+        )
+        try:
+            await asyncio.sleep(duration)
+        finally:
+            result.add_event("Revirtiendo pérdida de paquetes")
+            await self._run_tc(client, container, ["qdisc", "del", "dev", iface, "root"])
 
     async def bandwidth_limit(
         self,
@@ -182,14 +214,19 @@ class ChaosEngine:
         """Bandwidth Throttling — limita el ancho de banda con `tc tbf`."""
         iface = "eth0"
         result.add_event(f"Limitando ancho de banda a {rate_kbps} kbps en {iface}")
-        cmd = (
-            f"tc qdisc add dev {iface} root tbf "
-            f"rate {rate_kbps}kbit burst 32kbit latency 400ms"
+        await self._apply_network_qdisc(
+            client,
+            container,
+            [
+                "qdisc", "replace", "dev", iface, "root", "tbf",
+                "rate", f"{rate_kbps}kbit", "burst", "32kbit", "latency", "400ms",
+            ],
         )
-        self._exec(client, container, cmd)
-        await asyncio.sleep(duration)
-        result.add_event("Revirtiendo límite de ancho de banda")
-        self._exec(client, container, f"tc qdisc del dev {iface} root")
+        try:
+            await asyncio.sleep(duration)
+        finally:
+            result.add_event("Revirtiendo límite de ancho de banda")
+            await self._run_tc(client, container, ["qdisc", "del", "dev", iface, "root"])
 
     # ------------------------------------------------------------------
     # Escenarios de CPU / Memoria / Disco
@@ -204,15 +241,19 @@ class ChaosEngine:
         workers: int = 2,
         **_,
     ):
-        """CPU Saturation — genera carga de CPU con `stress-ng`."""
-        result.add_event(f"Iniciando stress de CPU con {workers} workers por {duration}s")
-        # detach=True para no bloquear; el timeout de stress-ng lo detiene solo
-        self._exec(
-            client, container,
-            f"stress-ng --cpu {workers} --timeout {duration}s",
-            detach=True,
+        """CPU Saturation — genera contención de CPU con un helper limitado."""
+        result.add_event(
+            f"Iniciando stress de CPU con {workers} workers por {duration}s "
+            "en un contenedor auxiliar."
         )
-        await asyncio.sleep(duration + 2)
+        await self._run_stress_ng(
+            client,
+            ["--cpu", str(workers)],
+            duration,
+            cpus=workers,
+            memory="256m",
+            pids_limit=workers + 1,
+        )
         result.add_event("Stress de CPU finalizado")
 
     async def memory_stress(
@@ -224,14 +265,17 @@ class ChaosEngine:
         vm_bytes: str = "256M",
         **_,
     ):
-        """Memory Pressure — simula presión de memoria con `stress-ng`."""
+        """Memory Pressure — simula presión de memoria con un helper limitado."""
         result.add_event(f"Iniciando stress de memoria ({vm_bytes}) por {duration}s")
-        self._exec(
-            client, container,
-            f"stress-ng --vm 1 --vm-bytes {vm_bytes} --timeout {duration}s",
-            detach=True,
+        memory_limit_mb = int(vm_bytes[:-1]) + 128
+        await self._run_stress_ng(
+            client,
+            ["--vm", "1", "--vm-bytes", vm_bytes],
+            duration,
+            cpus=1,
+            memory=f"{memory_limit_mb}m",
+            pids_limit=2,
         )
-        await asyncio.sleep(duration + 2)
         result.add_event("Stress de memoria finalizado")
 
     async def disk_io_limit(
@@ -242,14 +286,17 @@ class ChaosEngine:
         duration: int = DEFAULT_DURATION,
         **_,
     ):
-        """Disk I/O Throttling — restringe I/O de disco con `stress-ng --hdd`."""
+        """Disk I/O Throttling — carga I/O temporal en un helper limitado."""
         result.add_event(f"Iniciando stress de I/O de disco por {duration}s")
-        self._exec(
-            client, container,
-            f"stress-ng --hdd 1 --timeout {duration}s",
-            detach=True,
+        await self._run_stress_ng(
+            client,
+            ["--hdd", "1", "--temp-path", "/tmp"],
+            duration,
+            cpus=1,
+            memory="256m",
+            pids_limit=2,
+            tmpfs=["/tmp:size=64m"],
         )
-        await asyncio.sleep(duration + 2)
         result.add_event("Stress de I/O finalizado")
 
     # ------------------------------------------------------------------
@@ -285,6 +332,7 @@ class ChaosEngine:
         **_,
     ):
         """Restart Loop — reinicia el contenedor varias veces."""
+        restarts = min(restarts, 5)
         interval = max(duration // restarts, 5)
         for i in range(1, restarts + 1):
             result.add_event(f"Reinicio {i}/{restarts}")
@@ -306,9 +354,11 @@ class ChaosEngine:
         """Freeze Container — pausa la ejecución con `docker pause`."""
         result.add_event(f"Pausando contenedor '{container.name}' por {duration}s")
         client.pause(container)
-        await asyncio.sleep(duration)
-        result.add_event("Reanudando contenedor")
-        client.unpause(container)
+        try:
+            await asyncio.sleep(duration)
+        finally:
+            result.add_event("Reanudando contenedor")
+            client.unpause(container)
         refreshed = self._inspect(client, container.id)
         status = refreshed.state.status if refreshed else "unknown"
         result.add_event(f"Estado tras reanudar: {status}")
@@ -323,26 +373,37 @@ class ChaosEngine:
         latency_ms: int = 500,
         **_,
     ):
-        """
-        Dependency Degradation — agrega latencia en un servicio del que depende el objetivo.
-        Si no se especifica `dependency_name`, aplica la latencia en el mismo contenedor.
-        """
-        target_name = dependency_name or container.name
-        result.add_event(f"Degradando dependencia '{target_name}' con {latency_ms}ms de latencia")
+        """Dependency Degradation — agrega latencia a otro servicio del mismo proyecto."""
+        if not dependency_name:
+            raise ValueError("dependency_name must identify another service in the app.")
+        result.add_event(f"Degradando dependencia '{dependency_name}' con {latency_ms}ms de latencia")
 
-        # Resolver el contenedor dependencia dentro del mismo proyecto Compose
-        dep_containers = client.ps(filters={"name": target_name, "status": "running"})
+        dep_containers = client.ps(
+            filters={
+                "label": [
+                    f"com.docker.compose.project={self.project_name}",
+                    f"com.docker.compose.service={dependency_name}",
+                ],
+                "status": "running",
+            }
+        )
         if not dep_containers:
             raise RuntimeError(
-                f"Contenedor dependencia '{target_name}' no encontrado o no está corriendo."
+                f"Contenedor dependencia '{dependency_name}' no encontrado o no está corriendo."
             )
         dep_container = dep_containers[0]
 
-        self._exec(client, dep_container, f"tc qdisc add dev eth0 root netem delay {latency_ms}ms")
+        await self._apply_network_qdisc(
+            client,
+            dep_container,
+            ["qdisc", "replace", "dev", "eth0", "root", "netem", "delay", f"{latency_ms}ms"],
+        )
         result.add_event(f"Latencia aplicada en '{dep_container.name}'")
-        await asyncio.sleep(duration)
-        self._exec(client, dep_container, "tc qdisc del dev eth0 root")
-        result.add_event(f"Latencia revertida en '{dep_container.name}'")
+        try:
+            await asyncio.sleep(duration)
+        finally:
+            await self._run_tc(client, dep_container, ["qdisc", "del", "dev", "eth0", "root"])
+            result.add_event(f"Latencia revertida en '{dep_container.name}'")
 
     # ------------------------------------------------------------------
     # Helpers privados
@@ -355,36 +416,120 @@ class ChaosEngine:
         return self._client
 
     def _get_container(self, client: DockerClient) -> Container:
-        """
-        Resuelve el contenedor por nombre real, no por servicio de Compose.
-        Permite pasar nombres como 'prometheus', 'alertmanager',
-        'prueba_demo_crane_2024-copy-2-whoami-1', etc.
-        """
-
+        """Inspecciona por ID el contenedor que resolvió DockerResolver."""
         if self._container is not None:
             return self._container
 
-        # 1) Intentar encontrar el contenedor exacto
+        self._container = client.container.inspect(self.container_id)
+        return self._container
+
+    @staticmethod
+    async def _run_stress_ng(
+        client: DockerClient,
+        arguments: list[str],
+        duration: int,
+        cpus: int,
+        memory: str,
+        pids_limit: int,
+        tmpfs: Optional[list[str]] = None,
+    ):
+        helper = await asyncio.to_thread(
+            client.run,
+            STRESS_TOOLS_IMAGE,
+            arguments + ["--timeout", f"{duration + 5}s"],
+            detach=True,
+            cpus=cpus,
+            memory=memory,
+            pids_limit=pids_limit,
+            networks=["none"],
+            tmpfs=tmpfs or [],
+            remove=True,
+        )
         try:
-            self._container = client.container.get(self.container_name)
-            return self._container
-        except Exception:
-            pass
+            await asyncio.sleep(duration)
+        finally:
+            try:
+                await asyncio.to_thread(client.container.stop, helper, time=3)
+            except NoSuchContainer:
+                pass
 
-        # 2) Buscar contenedores que contengan el nombre parcial
-        matches = [
-            c for c in client.container.list(all=True)
-            if self.container_name in c.name
+    @staticmethod
+    async def _run_tc(
+        client: DockerClient,
+        container: Container,
+        arguments: list[str],
+    ):
+        """Run tc in a short-lived tools container sharing the target network namespace."""
+        return await asyncio.to_thread(
+            ChaosEngine._run_tc_blocking,
+            client,
+            container,
+            arguments,
+        )
+
+    async def _apply_network_qdisc(
+        self,
+        client: DockerClient,
+        container: Container,
+        arguments: list[str],
+    ):
+        output = await self._run_tc(
+            client,
+            container,
+            ["qdisc", "show", "dev", "eth0"],
+        )
+        root_qdiscs = [
+            line.split()
+            for line in output.splitlines()
+            if "root" in line.split()
         ]
-
-        if not matches:
+        if (
+            len(root_qdiscs) != 1
+            or len(root_qdiscs[0]) < 2
+            or root_qdiscs[0][1] != "noqueue"
+        ):
+            current = "; ".join(" ".join(qdisc) for qdisc in root_qdiscs) or "unknown"
             raise RuntimeError(
-                f"No se encontró ningún contenedor que coincida con '{self.container_name}'."
+                "Cannot safely apply network chaos: expected the default "
+                f"'noqueue' root qdisc on eth0, found '{current}'."
             )
+        return await self._run_tc(client, container, arguments)
 
-        # usar el primero por defecto
-        self._container = matches[0]
-        return self._container 
+    @staticmethod
+    def _run_tc_blocking(
+        client: DockerClient,
+        container: Container,
+        arguments: list[str],
+    ):
+        command = (
+            client.docker_cmd
+            + [
+                "run",
+                "--rm",
+                "--network",
+                f"container:{container.id}",
+                "--cap-add",
+                "NET_ADMIN",
+                "--entrypoint",
+                "tc",
+                NETWORK_TOOLS_IMAGE,
+            ]
+            + arguments
+        )
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        if completed.returncode:
+            output = (completed.stderr or completed.stdout).strip()
+            raise RuntimeError(
+                f"Network chaos helper failed ({completed.returncode}): "
+                f"{output or 'no output'}"
+            )
+        return completed.stdout
 
     @staticmethod
     def _exec(

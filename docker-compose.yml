@@ -17,6 +17,9 @@ services:
       PROMETHEUS_URL: http://prometheus:9090
       OPA_SERVER_URL: http://opa:8181
       ALERTMANAGER_API_URL: http://alertmanager:9093/api/v2/alerts
+      SCENARIO_ALERT_SETTLE_TIMEOUT_SECONDS: ${SCENARIO_ALERT_SETTLE_TIMEOUT_SECONDS:-60}
+      CHAOS_NETWORK_TOOLS_IMAGE: ${CHAOS_NETWORK_TOOLS_IMAGE:-nicolaka/netshoot:v0.13}
+      CHAOS_STRESS_TOOLS_IMAGE: ${CHAOS_STRESS_TOOLS_IMAGE:-alexeiled/stress-ng:latest}
       SECRET_KEY: ${SECRET_KEY:-}
       JWT_SECRET: ${JWT_SECRET:-secret}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}

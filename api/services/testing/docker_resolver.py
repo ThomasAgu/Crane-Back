@@ -22,6 +22,7 @@ from python_on_whales import DockerClient
 from api.clients.docker_client import get_docker_client
 
 logger = logging.getLogger(__name__)
+_APPLICATION_PROXY_SERVICE = "traefik-proxy"
 
 # Puertos HTTP comunes, en orden de preferencia
 _PREFERRED_PORTS = [80, 8080, 3000, 5000, 8000, 4000]
@@ -33,7 +34,7 @@ class ResolvedContainer:
     container_id: str
     container_name: str       # nombre real del contenedor en Docker
     service_name: str         # nombre lógico del servicio (app.name)
-    service_url: str          # URL HTTP accesible para el stress engine
+    service_url: Optional[str]  # URL HTTP, si el servicio expone un puerto utilizable
     internal_ip: Optional[str]
     host_port: Optional[int]
     network_name: Optional[str]
@@ -69,7 +70,61 @@ class DockerResolver:
         """
         client: DockerClient = await get_docker_client(project_name)
         container = self._find_running_container(client, app_name, project_name)
+        return self._build_resolved_container(
+            container,
+            app_name,
+            project_name,
+            require_service_url=True,
+        )
 
+    async def resolve_all(
+        self,
+        project_name: str,
+        service_names: set[str],
+    ) -> list[ResolvedContainer]:
+        """Resolve running replicas of declared services and the app proxy."""
+        client: DockerClient = await get_docker_client(project_name)
+        containers = client.ps(
+            filters={
+                "label": f"com.docker.compose.project={project_name}",
+                "status": "running",
+            }
+        )
+        resolved = []
+        for container in containers:
+            labels = getattr(getattr(container, "config", None), "labels", None) or {}
+            service_name = labels.get("com.docker.compose.service")
+            if (
+                service_name not in service_names
+                and service_name != _APPLICATION_PROXY_SERVICE
+            ):
+                continue
+            resolved.append(
+                self._build_resolved_container(
+                    container,
+                    service_name,
+                    project_name,
+                    require_service_url=False,
+                )
+            )
+
+        if not resolved:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No running service containers were found for app '{project_name}'.",
+            )
+        return sorted(
+            resolved,
+            key=lambda container: (container.service_name, container.container_name),
+        )
+
+    def _build_resolved_container(
+        self,
+        container,
+        service_name: str,
+        project_name: str,
+        require_service_url: bool,
+    ) -> ResolvedContainer:
         internal_ip, network_name = self._get_internal_ip(container)
         host_port = self._get_host_port(container)
         port = self._pick_port(container)
@@ -83,19 +138,21 @@ class DockerResolver:
         elif internal_ip:
             service_url = f"http://{internal_ip}"
         else:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"No se pudo determinar la URL del servicio '{app_name}' "
-                    f"en el proyecto '{project_name}'. "
-                    f"Verificá que el contenedor tenga una red o un puerto expuesto."
-                ),
-            )
+            service_url = None
+            if require_service_url:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"No se pudo determinar la URL del servicio '{service_name}' "
+                        f"en el proyecto '{project_name}'. "
+                        "Verificá que el contenedor tenga una red o un puerto expuesto."
+                    ),
+                )
 
         resolved = ResolvedContainer(
             container_id=container.id,
             container_name=container.name,
-            service_name=app_name,
+            service_name=service_name,
             service_url=service_url,
             internal_ip=internal_ip,
             host_port=host_port,
@@ -104,7 +161,7 @@ class DockerResolver:
 
         logger.info(
             "[DockerResolver] '%s/%s' → contenedor='%s' url='%s'",
-            project_name, app_name, container.name, service_url,
+            project_name, service_name, container.name, service_url,
         )
         return resolved
 
@@ -116,50 +173,22 @@ class DockerResolver:
         """
         Busca el contenedor en estado 'running' del servicio app_name.
 
-        Estrategia (en orden):
-          1. client.compose.ps(services=[app_name]) — directo por nombre de servicio Compose.
-          2. Filtro por labels com.docker.compose.project + service (más tolerante).
-          3. Fuzzy match por nombre de contenedor como último recurso.
+        Filtra por proyecto en Docker y valida la etiqueta exacta del servicio
+        localmente; no busca fuera del proyecto Compose.
         """
-        # Intento 1: compose ps filtrando por nombre de servicio
-        try:
-            containers = client.compose.ps(services=[app_name])
-            running = [c for c in containers if c.state.running]
-            if running:
-                return running[0]
-        except Exception as exc:
-            logger.debug("[DockerResolver] compose.ps falló para '%s': %s", app_name, exc)
-
-        # Intento 2: todos los contenedores del proyecto filtrados por labels Compose
         try:
             all_containers = client.ps(
                 filters={
-                    "label": [
-                        f"com.docker.compose.project={project_name}",
-                        f"com.docker.compose.service={app_name}",
-                    ],
+                    "label": f"com.docker.compose.project={project_name}",
                     "status": "running",
                 }
             )
-            if all_containers:
-                return all_containers[0]
+            for container in all_containers:
+                labels = getattr(getattr(container, "config", None), "labels", None) or {}
+                if labels.get("com.docker.compose.service") == app_name:
+                    return container
         except Exception as exc:
             logger.debug("[DockerResolver] ps con labels falló: %s", exc)
-
-        # Intento 3: fuzzy match en todos los contenedores corriendo
-        try:
-            all_running = client.ps(filters={"status": "running"})
-            name_lower = app_name.lower()
-            matches = [c for c in all_running if name_lower in c.name.lower()]
-            if matches:
-                matches.sort(key=lambda c: len(c.name))
-                logger.warning(
-                    "[DockerResolver] Fuzzy match para '%s': usando contenedor '%s'",
-                    app_name, matches[0].name,
-                )
-                return matches[0]
-        except Exception as exc:
-            logger.debug("[DockerResolver] ps general falló: %s", exc)
 
         raise HTTPException(
             status_code=404,

@@ -37,11 +37,19 @@ services:
     - --providers.docker.constraints=Label(`a.label.name`, `apichi`)
     - --providers.docker.watch=true
     image: traefik:latest
+    labels:
+      crane_app_id: '2'
+      crane_service: application
+      traefik.enable: 'true'
+      traefik.http.routers.traefik.entrypoints: web
+      traefik.http.routers.traefik.middlewares: traefik-auth
+      traefik.http.routers.traefik.rule: Host(`traefik.apichi.local`)
     networks:
     - crane-net
     - prometheus-net
     ports:
     - 0:80
     - 0:8080
+    restart: unless-stopped
     volumes:
     - /var/run/docker.sock:/var/run/docker.sock

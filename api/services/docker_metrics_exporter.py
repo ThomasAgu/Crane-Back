@@ -55,6 +55,16 @@ FS_WRITES = Counter(
     "Cumulative bytes written by the container.",
     LABEL_NAMES,
 )
+CONTAINER_UP = Gauge(
+    "container_up",
+    "Whether a labeled app container is running.",
+    LABEL_NAMES,
+)
+CONTAINER_RESTART_COUNT = Gauge(
+    "container_restart_count",
+    "Number of times the container has restarted.",
+    LABEL_NAMES,
+)
 
 COUNTER_METRICS = (
     CPU_USAGE,
@@ -143,15 +153,28 @@ def _increment_counter(
 
 
 def _remove_container_metrics(label_values: Tuple[str, ...]) -> None:
+    _remove_resource_metrics(label_values)
+    _remove_metric_series(CONTAINER_UP, label_values)
+    _remove_metric_series(CONTAINER_RESTART_COUNT, label_values)
+    active_label_values.discard(label_values)
+
+
+def _remove_resource_metrics(label_values: Tuple[str, ...]) -> None:
     for metric in COUNTER_METRICS:
-        metric.remove(*label_values)
-    MEMORY_USAGE.remove(*label_values)
-    MEMORY_LIMIT.remove(*label_values)
+        _remove_metric_series(metric, label_values)
+    _remove_metric_series(MEMORY_USAGE, label_values)
+    _remove_metric_series(MEMORY_LIMIT, label_values)
     container_id = label_values[3].removeprefix("/docker/")
     for key in list(last_counter_values):
         if key[1] == container_id:
             del last_counter_values[key]
-    active_label_values.discard(label_values)
+
+
+def _remove_metric_series(metric: Any, label_values: Tuple[str, ...]) -> None:
+    try:
+        metric.remove(*label_values)
+    except KeyError:
+        pass
 
 
 def collect_container_metrics(client: Any) -> None:
@@ -159,7 +182,8 @@ def collect_container_metrics(client: Any) -> None:
     seen_label_values = set()
     try:
         containers = client.containers.list(
-            filters={"label": "crane_app_id"}
+            all=True,
+            filters={"label": "crane_app_id"},
         )
     except DockerException:
         logger.exception("Could not list labeled app containers from Docker")
@@ -177,7 +201,26 @@ def collect_container_metrics(client: Any) -> None:
             continue
 
         container_id = str(container.id)
+        try:
+            container.reload()
+        except (APIError, DockerException, NotFound):
+            logger.exception(
+                "Could not inspect container %s (%s)",
+                container.name,
+                container_id,
+            )
+            continue
+
         image = str(container.attrs.get("Config", {}).get("Image", ""))
+        try:
+            restart_count = int(container.attrs["RestartCount"])
+        except (KeyError, TypeError, ValueError):
+            logger.exception(
+                "Docker inspect did not return a valid restart count for %s (%s)",
+                container.name,
+                container_id,
+            )
+            continue
         label_values = (
             str(app_id),
             str(service),
@@ -186,6 +229,17 @@ def collect_container_metrics(client: Any) -> None:
             image,
         )
         seen_label_values.add(label_values)
+        CONTAINER_RESTART_COUNT.labels(*label_values).set(restart_count)
+        status = (
+            container.attrs.get("State", {}).get("Status")
+            or container.status
+        )
+        is_running = status == "running"
+        CONTAINER_UP.labels(*label_values).set(1 if is_running else 0)
+        if not is_running:
+            _remove_resource_metrics(label_values)
+            continue
+
         try:
             stats = container.stats(stream=False)
             values = extract_container_stats(stats)

@@ -23,11 +23,15 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-# URL de la API de AlertManager (configurable por env o settings)
-ALERTMANAGER_API_URL = os.getenv(
-    "ALERTMANAGER_API_URL",
-    "http://localhost:9093/api/v2/alerts",
-)
+def get_alertmanager_api_url() -> str:
+    """Return the configured Alertmanager URL for the current process environment."""
+    return os.getenv(
+        "ALERTMANAGER_API_URL",
+        "http://localhost:9093/api/v2/alerts",
+    )
+
+
+ALERTMANAGER_API_URL = get_alertmanager_api_url()
 
 
 @dataclass
@@ -41,6 +45,7 @@ class AlertEvent:
     starts_at: str
     ends_at: Optional[str]
     captured_at: float = field(default_factory=time.time)
+    fingerprint: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -52,6 +57,7 @@ class AlertEvent:
             "starts_at": self.starts_at,
             "ends_at": self.ends_at,
             "captured_at": self.captured_at,
+            "fingerprint": self.fingerprint,
         }
 
 
@@ -72,8 +78,14 @@ class AlertCollector:
         app_name: str,
         alertmanager_url: str = ALERTMANAGER_API_URL,
         poll_interval: int = 5,
+        app_id: Optional[int] = None,
+        project_name: Optional[str] = None,
+        overridden_global_alerts: Optional[set[str]] = None,
     ):
         self.app_name = app_name
+        self.app_id = str(app_id) if app_id is not None else None
+        self.project_name = project_name
+        self.overridden_global_alerts = overridden_global_alerts or set()
         self.alertmanager_url = alertmanager_url
         self.poll_interval = poll_interval
         self._events: list[AlertEvent] = []
@@ -101,6 +113,15 @@ class AlertCollector:
     def get_events(self) -> list[AlertEvent]:
         """Devuelve todas las alertas capturadas durante el test."""
         return list(self._events)
+
+    def merge_events(self, events: list[AlertEvent]):
+        """Merge persisted reporter events without duplicating live captures."""
+        for event in events:
+            key = self._event_key(event)
+            if key in self._seen_fingerprints:
+                continue
+            self._seen_fingerprints.add(key)
+            self._events.append(event)
 
     def get_summary(self) -> dict:
         """Resumen de alertas para incluir en el reporte."""
@@ -132,11 +153,8 @@ class AlertCollector:
                 await asyncio.sleep(self.poll_interval)
 
     async def _fetch_alerts(self, client: httpx.AsyncClient):
-        """Hace un GET a la API de AlertManager y procesa las alertas relevantes."""
-        response = await client.get(
-            self.alertmanager_url,
-            params={"filter": f'job="{self.app_name}"'},
-        )
+        """Fetch current alerts and retain those attributable to this app."""
+        response = await client.get(self.alertmanager_url)
         response.raise_for_status()
         alerts_data = response.json()
 
@@ -145,12 +163,6 @@ class AlertCollector:
             status = alert.get("status", {}).get("state", "unknown")
             labels = alert.get("labels", {})
             alert_name = labels.get("alertname", "unknown")
-
-            # Evitar duplicados exactos (misma alerta en el mismo estado)
-            key = f"{fingerprint}:{status}"
-            if key in self._seen_fingerprints:
-                continue
-            self._seen_fingerprints.add(key)
 
             # Filtrar alertas relevantes para esta app
             if not self._is_relevant(labels):
@@ -164,7 +176,12 @@ class AlertCollector:
                 annotations=alert.get("annotations", {}),
                 starts_at=alert.get("startsAt", ""),
                 ends_at=alert.get("endsAt"),
+                fingerprint=fingerprint or None,
             )
+            key = self._event_key(event)
+            if key in self._seen_fingerprints:
+                continue
+            self._seen_fingerprints.add(key)
             self._events.append(event)
             logger.info(
                 "[AlertCollector] Nueva alerta: %s [%s] severity=%s",
@@ -173,11 +190,31 @@ class AlertCollector:
 
     def _is_relevant(self, labels: dict) -> bool:
         """
-        Determina si una alerta es relevante para la app bajo test.
-        Acepta alertas que mencionen el nombre de la app en sus labels.
+        Match app-specific rules and the runtime Prometheus scrape job.
         """
-        app_name_lower = self.app_name.lower()
-        for value in labels.values():
-            if isinstance(value, str) and app_name_lower in value.lower():
-                return True
-        return True  # Si no hay filtro preciso, captura todo durante el test
+        if (
+            labels.get("alertname") in self.overridden_global_alerts
+            and labels.get("app_id") is None
+        ):
+            return False
+
+        if self.app_id is not None and (
+            labels.get("app_id") == self.app_id
+            or labels.get("container_label_crane_app_id") == self.app_id
+        ):
+            return True
+
+        job = labels.get("job")
+        return job == self.app_name or (
+            self.project_name is not None and job == self.project_name
+        )
+
+    @staticmethod
+    def _event_key(event: AlertEvent) -> str:
+        if event.fingerprint:
+            return f"{event.fingerprint}:{event.status}"
+        return (
+            f"{event.name}:{event.status}:"
+            f"{event.labels.get('instance', '')}:"
+            f"{event.starts_at}"
+        )

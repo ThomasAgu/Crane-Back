@@ -146,6 +146,13 @@ class ScenarioReport:
             lines.append(f"    Total capturadas : {s.get('total_captured', 0)}")
             lines.append(f"    En estado firing : {s.get('total_firing', 0)}")
             lines.append(f"    Resueltas        : {s.get('total_resolved', 0)}")
+            reporter_wait = s.get("reporter_wait")
+            if reporter_wait:
+                lines.append(
+                    "    Captura reporter : "
+                    f"{reporter_wait.get('status', 'unknown')} "
+                    f"({reporter_wait.get('waited_seconds', 0)}s)"
+                )
 
             for alert in s.get("alerts", []):
                 icon = "🔴" if alert["status"] == "firing" else "🟢"
@@ -272,7 +279,8 @@ class ReportGenerator:
         Evalúa si el sistema pasó, degradó o falló el escenario.
 
         Reglas:
-        - FAILED: el motor tuvo un error, o hay alertas críticas sin resolver.
+        - FAILED: el motor tuvo un error, una métrica crítica superó el umbral,
+          o hay alertas críticas inesperadas sin resolver.
         - DEGRADED: métricas por encima de umbrales, o alertas de baja severidad.
         - PASSED: todo dentro de los umbrales normales.
         """
@@ -307,21 +315,60 @@ class ReportGenerator:
                     f"supera el umbral de {self.max_response_threshold_ms}ms"
                 )
 
-        # 3. Alertas
+        # 3. Evaluate only the latest transition for each alert instance.
+        expected_alert_names = set(
+            (report.alert_summary or {})
+            .get("reporter_wait", {})
+            .get("expected_alert_names", [])
+        )
+        latest_alerts = {}
         for alert in alert_events:
-            if alert.status == "firing":
-                if alert.severity in self.critical_alert_severities:
-                    is_failed = True
-                    reasons.append(
-                        f"Alerta crítica disparada: {alert.name} "
-                        f"(severity={alert.severity})"
+            identity = alert.fingerprint or (
+                alert.name,
+                tuple(
+                    sorted(
+                        (str(key), str(value))
+                        for key, value in alert.labels.items()
                     )
-                else:
-                    is_degraded = True
-                    reasons.append(
-                        f"Alerta disparada: {alert.name} "
-                        f"(severity={alert.severity})"
-                    )
+                ),
+            )
+            current = latest_alerts.get(identity)
+            event_order = (alert.captured_at, alert.status == "resolved")
+            current_order = (
+                (current.captured_at, current.status == "resolved")
+                if current is not None
+                else None
+            )
+            if current_order is None or event_order > current_order:
+                latest_alerts[identity] = alert
+
+        for alert in latest_alerts.values():
+            if alert.status != "firing":
+                continue
+            if alert.name in expected_alert_names:
+                reasons.append(f"Alerta esperada detectada: {alert.name}")
+            elif alert.severity in self.critical_alert_severities:
+                is_failed = True
+                reasons.append(
+                    f"Alerta crítica inesperada disparada: {alert.name} "
+                    f"(severity={alert.severity})"
+                )
+            else:
+                is_degraded = True
+                reasons.append(
+                    f"Alerta inesperada disparada: {alert.name} "
+                    f"(severity={alert.severity})"
+                )
+
+        reporter_wait = (report.alert_summary or {}).get("reporter_wait", {})
+        if reporter_wait.get("status") == "timed_out":
+            is_failed = True
+            expected = ", ".join(reporter_wait.get("expected_alert_names", []))
+            reasons.append(
+                f"Expected alert was not recorded by the alert reporter "
+                f"within {reporter_wait.get('timeout_seconds')}s"
+                + (f": {expected}" if expected else ".")
+            )
 
         # Determinar veredicto final
         if is_failed:
@@ -330,6 +377,7 @@ class ReportGenerator:
             verdict = "DEGRADED"
         else:
             verdict = "PASSED"
-            reasons.append("Todas las métricas dentro de los umbrales esperados.")
+            if not reasons:
+                reasons.append("Todas las métricas dentro de los umbrales esperados.")
 
         return verdict, reasons

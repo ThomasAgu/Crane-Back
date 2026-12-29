@@ -1,8 +1,13 @@
 import unittest
+from unittest.mock import Mock
 
 from prometheus_client import CollectorRegistry, Counter, generate_latest
 
 from api.services.docker_metrics_exporter import (
+    CONTAINER_UP,
+    CONTAINER_RESTART_COUNT,
+    _remove_container_metrics,
+    collect_container_metrics,
     _increment_counter,
     extract_container_stats,
     last_counter_values,
@@ -89,6 +94,36 @@ class DockerMetricsExporterTests(unittest.TestCase):
             'test_container_cpu_seconds_total{name="test-container"} 17.0',
             output,
         )
+
+    def test_stopped_container_is_exported_as_down_without_reading_stats(self):
+        labels = ("42", "web", "crane-web-1", "/docker/stopped-id", "image")
+        container = Mock()
+        container.id = "stopped-id"
+        container.name = "crane-web-1"
+        container.labels = {"crane_app_id": "42", "crane_service": "web"}
+        container.attrs = {
+            "Config": {"Image": "image"},
+            "State": {"Status": "exited"},
+            "RestartCount": 2,
+        }
+        client = Mock()
+        client.containers.list.return_value = [container]
+
+        try:
+            collect_container_metrics(client)
+            container.reload.assert_called_once()
+            client.containers.list.assert_called_once_with(
+                all=True,
+                filters={"label": "crane_app_id"},
+            )
+            container.stats.assert_not_called()
+            self.assertEqual(CONTAINER_UP.labels(*labels)._value.get(), 0)
+            self.assertEqual(
+                CONTAINER_RESTART_COUNT.labels(*labels)._value.get(),
+                2,
+            )
+        finally:
+            _remove_container_metrics(labels)
 
 
 if __name__ == "__main__":
