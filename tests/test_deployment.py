@@ -473,6 +473,13 @@ class TestHttp:
         db.refresh(app)
         assert (app.current_scale, json.loads(app.services)[0]["name"]) == (2, "web")
 
+    def test_start_problems_are_explained(self, user, make_app, auth, call, docker):
+        app = make_app(user, services=[{"name": "web", "image": "nginx"}])
+        docker.compose.ps.return_value = [web(status="exited"), proxy()]
+        response = call("POST", f"/apps/{app.id}/start", auth(user))
+        assert response.status_code == 422
+        assert "is exited" in response.json()["detail"]
+
     def test_published_apps_cannot_be_deleted(self, db, user, make_app, auth, call, docker):
         app = make_app(user)
         db.add(models.RepositoryItem(name="demo", app_id=app.id, user_id=user.id))

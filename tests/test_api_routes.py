@@ -106,6 +106,11 @@ def test_repository_votes_favourites_and_downloads(db, make_user, make_app, auth
     assert after("vote_down")["votes"] == 0
     assert after("favourite")["is_favourite"] is True
     assert after("favourite")["is_favourite"] is False
+    assert call("POST", f"{path}/download", headers).status_code == 409
+    assert call("POST", "/repository/999/download", headers).status_code == 404
+    assert db.query(models.App).filter_by(user_id=reader.id).count() == 0
+    item.state = "approved"
+    db.commit()
     assert after("download")["downloads"] == 1
     assert db.query(models.App).filter_by(user_id=reader.id).one().name == "demo-copia"
     assert call("GET", path, headers).json()["name"] == "demo"

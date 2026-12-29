@@ -39,6 +39,22 @@ def _hide_values(environment):
     ''' Keep the variable names, whose values can be secrets '''
     return {name: HIDDEN_VALUE for name in environment or {}}
 
+def _notify_missing_values(db, app):
+    ''' Tell who downloaded an app which variables were copied without a value '''
+    environments = [json.loads(app.environment), *(
+        service.get("environment") or {} for service in json.loads(app.services)
+    )]
+    missing = sorted({name for values in environments for name, value in values.items() if not value})
+    if missing:
+        notificationCrud.create(db, notification=schemas.NotificationCreate(
+            user_id=app.user_id,
+            name=f"Completa las variables de '{app.name}'",
+            description=(
+                "Las variables de entorno se descargan sin su valor. Antes de iniciar la aplicación, "
+                f"complétalas en el laboratorio: {', '.join(missing)}."
+            ),
+        ))
+
 async def get_published_app(db, repository_item_id: int, db_user):
     ''' Get the configuration of a published app without its secrets '''
     item = repositoryItemCrud.get_by_id(db, repository_item_id)
@@ -114,9 +130,14 @@ async def favourite_repository_item(db, user_id: int, repository_item_id: int):
 async def download_repository_item(db, user_id: int, repository_item_id: int):
     ''' Create a copy of an app from logged user and increment download count for a repository item '''
     #Get repository item to access app_id
-    repository_item = repositoryItemCrud.get_by_id(db, repository_item_id) 
+    repository_item = repositoryItemCrud.get_by_id(db, repository_item_id)
+    if not repository_item:
+        raise HTTPException(status_code=404, detail="Repository item not found")
+    if repository_item.state != "approved":
+        raise HTTPException(status_code=409, detail="Solo se pueden descargar publicaciones aprobadas.")
     # Copy app associated to repository item
-    await copy_app_service(db, repository_item.app_id, user_id)
+    app = await copy_app_service(db, repository_item.app_id, user_id)
+    _notify_missing_values(db, app)
     # Increment download count
     repositoryItemCrud.download(db, repository_item_id)
     # Return new stats
