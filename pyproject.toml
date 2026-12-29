@@ -10,7 +10,7 @@ omit = ["tests/*", "venv/*", ".venv/*", ".venv-1/*"]
 [tool.coverage.report]
 include_namespace_packages = true
 precision = 1
-fail_under = 82.7
+fail_under = 85.0
 skip_covered = true
 show_missing = true
 

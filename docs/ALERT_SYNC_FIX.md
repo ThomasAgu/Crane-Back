@@ -15,12 +15,12 @@ Implemented a syncing mechanism that:
 
 ## Changes Made
 
-### 1. New Service: `api/services/prometheus_sync_service.py`
+### 1. New Service: `api/services/alerts/prometheus_sync_service.py`
 - `generate_prometheus_rules()`: Converts database CustomAlert objects to Prometheus YAML format
 - `sync_alerts_to_prometheus()`: Fetches all alerts from DB and writes to `custom_alerts.yml`
 - `trigger_prometheus_reload()`: Calls Prometheus API to reload rules (requires `--web.enable-lifecycle` flag)
 
-### 2. Updated: `api/services/alert_service.py`
+### 2. Updated: `api/services/alerts/alert_service.py`
 - Imports the new sync service
 - Calls `sync_alerts_to_prometheus()` and `trigger_prometheus_reload()` after:
   - Creating a new alert
@@ -104,8 +104,8 @@ groups:
    - Check `/etc/prometheus/rules/custom_alerts.yml` file (inside container)
 
 ## Files Modified
-- `api/services/prometheus_sync_service.py` (NEW)
-- `api/services/alert_service.py`
+- `api/services/alerts/prometheus_sync_service.py` (NEW)
+- `api/services/alerts/alert_service.py`
 - `api/files/monitoring/docker-compose.yml`
 - `main.py`
 

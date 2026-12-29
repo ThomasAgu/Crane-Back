@@ -2,7 +2,7 @@
 
 > Historical implementation note: this document describes the original
 > SQLite-backed stats collector. Container metrics are now collected from Docker
-> Engine by `api/services/docker_metrics_exporter.py` and stored in Prometheus.
+> Engine by `api/services/monitoring/docker_metrics_exporter.py` and stored in Prometheus.
 > The `container_stats` table, its CRUD module, and the API background collector
 > have been removed. Alert history remains in SQLite.
 
@@ -223,7 +223,7 @@ ORDER BY created_at DESC
 ## Files Created/Modified Summary
 
 ### New Files (7 total)
-1. `api/services/report_service.py` - Report generation
+1. `api/services/monitoring/report_service.py` - Report generation
 2. `api/services/background_tasks.py` - Background collection
 3. `api/routes/report_routes.py` - REST endpoints
 4. `api/db/crud/container_stats_crud.py` - Stats CRUD
@@ -233,7 +233,7 @@ ORDER BY created_at DESC
 
 ### Modified Files (3 total)
 1. `api/db/models.py` - Added 2 models (ContainerStats, AlertHistory)
-2. `api/services/alert_service.py` - Updated manage_alert() to log
+2. `api/services/alerts/alert_service.py` - Updated manage_alert() to log
 3. `main.py` - Integrated report routes and background tasks
 
 ## Testing Recommendations
