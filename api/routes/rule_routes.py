@@ -1,7 +1,7 @@
 ''' This module contains the routes for the rule service '''
 from fastapi import APIRouter, Depends
 import api.services.permissions.rule_service as RuleService
-from api.routes.auth_routes import verify_jwt
+from api.services.permissions.auth_service import verify_jwt
 
 ruleRouter = APIRouter()
 

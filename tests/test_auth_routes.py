@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from api.db.crud import user_crud
 from api.routes import auth_routes
+from api.services.permissions import auth_service
 
 ANA = {"email": "ana@example.com", "password": "clave-123"}
 
@@ -22,7 +23,7 @@ def google(monkeypatch, data=None, status=200, error=None):
 
 def bearer(**payload):
     payload.setdefault("exp", datetime.now(timezone.utc) + timedelta(minutes=5))
-    return {"Authorization": "Bearer " + jwt.encode(payload, auth_routes.JWT_SECRET)}
+    return {"Authorization": "Bearer " + jwt.encode(payload, auth_service.JWT_SECRET)}
 
 
 def test_register_then_login(db, call):
@@ -92,7 +93,7 @@ def test_stream_authentication(db, make_user, auth, policy):
     def verify(user, path="/api/v1/notifications/stream", headers=None):
         request = SimpleNamespace(url=SimpleNamespace(path=path), method="GET")
         header = (headers or auth(user))["Authorization"]
-        return asyncio.run(auth_routes.verify_jwt_for_stream(request, header))
+        return asyncio.run(auth_service.verify_jwt_for_stream(request, header))
 
     user = make_user("ana")
     assert verify(user) == user.id

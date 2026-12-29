@@ -4,7 +4,7 @@ from api.db.schemas import GroupCreate
 from api.db.schemas import UserGroupCreate, UserGroupRemove
 
 from api.db.database import get_db
-from api.routes.auth_routes import verify_jwt
+from api.services.permissions.auth_service import verify_jwt
 from api.services.community import group_service as GroupService
 groupRouter = APIRouter()
 

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 from api.schemas.app import App
 from api.db.database import SessionLocal, get_db
-from api.routes.auth_routes import get_owned_app, verify_jwt, verify_jwt_for_stream
+from api.services.permissions.auth_service import get_owned_app, verify_jwt, verify_jwt_for_stream
 import api.services.apps.app_deployment as AppDeployment
 import api.services.apps.app_lifecycle as AppLifecycle
 import api.services.apps.app_queries as AppQueries

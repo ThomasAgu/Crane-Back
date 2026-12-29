@@ -11,6 +11,7 @@ from api.config import constants
 from api.db import models, schemas
 from api.db.crud import user_crud
 from api.routes import auth_routes
+from api.services.permissions import auth_service
 
 SECRET = "test-secret-with-at-least-32-characters"
 
@@ -23,7 +24,7 @@ class AuthTest(unittest.TestCase):
         for name in ("ADMIN", "OPERATOR", "PROFESSOR", "USER"):
             self.db.add(models.Role(name=name))
             self.db.commit()
-        secret_patch = patch.object(auth_routes, "JWT_SECRET", SECRET)
+        secret_patch = patch.object(auth_service, "JWT_SECRET", SECRET)
         secret_patch.start()
         self.addCleanup(secret_patch.stop)
         self.addCleanup(self.engine.dispose)
@@ -35,7 +36,7 @@ class AuthTest(unittest.TestCase):
         )
 
     def decode(self, token):
-        return auth_routes.decode_token(f"Bearer {token}", SECRET, "HS256")
+        return auth_service.decode_token(f"Bearer {token}", SECRET, "HS256")
 
     def test_register_and_login_return_expiring_tokens(self):
         login_data = schemas.UserLogin(email="ana@example.com", password="clave-123")
@@ -71,7 +72,7 @@ class AuthTest(unittest.TestCase):
         }
         for name, header in headers.items():
             with self.subTest(name), self.assertRaises(HTTPException) as error:
-                auth_routes.decode_token(header, SECRET, "HS256")
+                auth_service.decode_token(header, SECRET, "HS256")
             self.assertEqual(error.exception.status_code, 401)
 
     def test_ensure_admin_creates_admin_once(self):
@@ -79,13 +80,13 @@ class AuthTest(unittest.TestCase):
             user_crud.ensure_admin(self.db, "admin@example.com", "clave-123")
         users = user_crud.get_all(self.db)
         self.assertEqual(len(users), 1)
-        roles = {role.name for role in auth_routes.get_roles_by_user(self.db, users[0])}
+        roles = {role.name for role in auth_service.get_roles_by_user(self.db, users[0])}
         self.assertEqual(roles, {"ADMIN", "USER"})
 
     def test_ensure_admin_does_not_promote_existing_user(self):
         self.register()
         user_crud.ensure_admin(self.db, "ana@example.com", "clave-123")
-        roles = auth_routes.get_roles_by_user(self.db, user_crud.get_all(self.db)[0])
+        roles = auth_service.get_roles_by_user(self.db, user_crud.get_all(self.db)[0])
         self.assertEqual([role.name for role in roles], ["USER"])
 
     def test_missing_jwt_secret_generates_a_random_one(self):

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 import api.services.monitoring.monitoring_service as MonitoringService
 from api.db.database import get_db
-from api.routes.auth_routes import verify_jwt
+from api.services.permissions.auth_service import verify_jwt
 from api.services.alerts.alert_webhook import manage_alert
 
 monitoringRouter = APIRouter()
