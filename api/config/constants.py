@@ -20,6 +20,13 @@ def load_jwt_secret():
 
 # API
 API_PREFIX = "/api"
+CORS_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in (
+        os.getenv("CORS_ORIGINS")
+        or "http://localhost:3000,http://127.0.0.1:3000,https://crane-beige.vercel.app"
+    ).split(",")
+]
 
 # Secret key for JWT authentication
 JWT_SECRET = load_jwt_secret()
@@ -35,21 +42,12 @@ ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
 SQLITE_FILE = "sqlite:///./sql_app.db"
 
 # Prometheus and Alert Manager constants
-GLOBAL_SCRAPE_INTERVAL = "15s"
-GLOBAL_EVALUATION_INTERVAL = "15s"
-EXTERNAL_LABELS_MONITOR = "crane-monitor"
-RULES_FILE = "rules.yml"
-ALERT_MANAGER_SCHEME = "http"
-ALERT_MANAGER_PORT = "9093"
-PROMETHEUS_PORT = "9090"
-PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://localhost:9090").rstrip("/")
+PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://127.0.0.1:9090").rstrip("/")
 PROMETHEUS_QUERY_TIMEOUT_SECONDS = float(
     os.getenv("PROMETHEUS_QUERY_TIMEOUT_SECONDS") or 10
 )
-PROMETHEUS_SCRAPE_JOB_NAME = "prometheus"
-PROMETHEUS_SCRAPE_TIMEOUT = "10s"
 PROMETHEUS_SCRAPE_INTERVAL = "5s"
-PROMETHEUS_FILE = "prometheus.yml"
+PROMETHEUS_APP_SCRAPES_FILE = "api/files/monitoring/prometheus/scrape/apps.yml"
 PROMETHEUS_NETWORK_NAME = "crane-prometheus-net"
 PROMETHEUS_NETWORK_DRIVER = "bridge"
 MONITORING_SERVICE_NAME = "monitoring"
@@ -60,7 +58,7 @@ OPA_RBAC_CONFIG_NAME = "rbac"
 OPA_RBAC_CONFIG_FILE = "api/files/rules/policy/rbac.rego"
 OPA_ALERT_RULES_CONFIG_NAME = "alert_rules"
 OPA_ALERT_RULES_CONFIG_FILE = "api/files/rules/policy/alert.json"
-OPA_SERVER_URL = os.getenv("OPA_SERVER_URL", "http://localhost:8181").rstrip("/")
+OPA_SERVER_URL = os.getenv("OPA_SERVER_URL", "http://127.0.0.1:8181").rstrip("/")
 OPA_RBAC_RULE_NAME = "allow"
 RULES_SERVICE_NAME = "rules"
 

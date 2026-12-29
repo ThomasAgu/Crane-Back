@@ -1,0 +1,16 @@
+global:
+  resolve_timeout: 1m
+
+route:
+  group_by: ['alertname', 'instance', 'severity'] # Agrupación más precisa
+  group_wait: 30s        # Espera inicial antes de enviar la primera alerta del grupo
+  group_interval: 15s     # Tiempo que espera antes de enviar nuevas alertas del mismo grupo
+  repeat_interval: 4h    # Intervalo para repetir alertas que siguen activas (1h puede ser muy ruidoso)
+  receiver: "post-api"
+
+receivers:
+  - name: "post-api"
+    webhook_configs:
+      - url: "http://host.docker.internal:8000/api/v1/monitoring/alert"
+        send_resolved: true
+        max_alerts: 0

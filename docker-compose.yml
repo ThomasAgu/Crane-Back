@@ -12,7 +12,7 @@ services:
       - prometheus
       - opa
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       PROMETHEUS_URL: http://prometheus:9090
       OPA_SERVER_URL: http://opa:8181
@@ -24,6 +24,7 @@ services:
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       JWT_EXPIRATION_TIME_MINUTES: ${JWT_EXPIRATION_TIME_MINUTES:-480}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
@@ -32,6 +33,25 @@ services:
     networks:
       - default
       - prometheus-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ${CRANE_FRONT_CONTEXT:-https://github.com/ThomasAgu/crane-front.git#main}
+      args:
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    container_name: crane-front
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
 
 networks:
   prometheus-net:

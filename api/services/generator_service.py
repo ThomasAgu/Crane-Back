@@ -1,5 +1,4 @@
 ''' This module contains the functions to CRUD the docker-compose and prometheus yaml files'''
-import os
 import shutil
 import copy
 from pathlib import Path
@@ -7,11 +6,9 @@ import yaml
 from fastapi.responses import JSONResponse
 from api.config.proxy import get_config
 from api.schemas.app import App
-from api.config.constants import (TEMP_FILES_PATH, GLOBAL_SCRAPE_INTERVAL, GLOBAL_EVALUATION_INTERVAL,
-                                  EXTERNAL_LABELS_MONITOR, RULES_FILE, ALERT_MANAGER_SCHEME, ALERT_MANAGER_PORT,
-                                  PROMETHEUS_SCRAPE_INTERVAL, PROMETHEUS_PORT, TARGET_PORT, MONITORING_FILES_PATH,
-                                  PROMETHEUS_FILE, REMOVE_TEMP_FILES, PROMETHEUS_SCRAPE_JOB_NAME,
-                                  PROMETHEUS_NETWORK_NAME)
+from api.config.constants import (TEMP_FILES_PATH, PROMETHEUS_SCRAPE_INTERVAL, TARGET_PORT,
+                                  MONITORING_FILES_PATH, PROMETHEUS_APP_SCRAPES_FILE,
+                                  REMOVE_TEMP_FILES, PROMETHEUS_NETWORK_NAME)
 from api.db.models import CustomAlert
 from sqlalchemy.orm import Session
 
@@ -79,23 +76,21 @@ def docker_compose_generator(app: App):
         
         # 2. PROCESAMIENTO DE SCRIPTS INICIALES (Startup Scripts)
         startup_scripts = srv_dict.pop('startup_scripts', [])
+        service_configs = []
         if startup_scripts:
-            # Creamos un subdirectorio exclusivo para guardar los scripts de este servicio
-            scripts_dir = app_dir / "scripts" / name
-            scripts_dir.mkdir(parents=True, exist_ok=True)
-            
-            for script in startup_scripts:
+            for index, script in enumerate(startup_scripts):
                 script_name = script.get('name')
-                script_content = script.get('content', '')
-                
                 if script_name:
-                    file_path = scripts_dir / script_name
-                    # Guardamos el script físicamente en el disco local del host
-                    file_path.write_text(script_content, encoding="utf-8")
-                    
-                    # Lo montamos en la raíz del directorio de trabajo de la app (/app)
-                    # Ej: /absolute/path/to/temp/app-1/scripts/service1/index.js:/app/index.js
-                    service_volumes.append(f"{file_path.absolute()}:/app/{script_name}")
+                    # Compose copia el contenido al contenedor, sin depender de rutas del host
+                    config_name = f"{name}-script-{index}"
+                    yaml_obj[0].setdefault('configs', {})[config_name] = {
+                        'content': (script.get('content') or '\n').replace('$', '$$')
+                    }
+                    # Lo montamos en el directorio de trabajo de la app. Ej: /app/index.js
+                    service_configs.append({
+                        'source': config_name,
+                        'target': f"/app/{script_name}",
+                    })
 
         # 3. Mapeo de Redes
         networks_raw = srv_dict.pop('networks', [])
@@ -142,6 +137,9 @@ def docker_compose_generator(app: App):
         if service_volumes:
             docker_service_config['volumes'] = service_volumes
 
+        if service_configs:
+            docker_service_config['configs'] = service_configs
+
         if srv_dict.get('environment'):
             docker_service_config['environment'] = srv_dict['environment']
 
@@ -175,147 +173,38 @@ def docker_compose_remove(app_path_name: str):
         return "App not removed because REMOVE_TEMP_FILES is False"
 
 
-def prometheus_yaml_generator(force=False):
-    ''' Generate prometheus.yml file '''
-    prometheus_path = (
-        Path.cwd() / MONITORING_FILES_PATH / "prometheus" / PROMETHEUS_FILE
-    )
-    if not force and prometheus_path.exists():
-        with open(prometheus_path, "r", encoding="utf-8") as existing_file:
-            existing_config = yaml.safe_load(existing_file) or {}
-        scrape_configs = existing_config.setdefault("scrape_configs", [])
-        existing_exporter_job = next(
-            (
-                scrape for scrape in scrape_configs
-                if scrape.get("job_name") == "docker-metrics-exporter"
-            ),
-            None,
-        )
-        scrape_configs = [
-            scrape for scrape in scrape_configs
-            if scrape.get("job_name") != "cadvisor"
-        ]
-        if existing_exporter_job is None:
-            scrape_configs.append({
-                "job_name": "docker-metrics-exporter",
-                "static_configs": [
-                    {"targets": ["docker-metrics-exporter:9105"]}
-                ],
-            })
-        else:
-            existing_exporter_job["static_configs"] = [
-                {"targets": ["docker-metrics-exporter:9105"]}
-            ]
-        with open(prometheus_path, "w", encoding="utf-8") as config_file:
-            yaml.safe_dump(existing_config, config_file, sort_keys=False)
-        return "Prometheus file already exists"
+def _read_app_scrapes():
+    ''' Read the scrape jobs of the deployed apps '''
+    path = Path.cwd() / PROMETHEUS_APP_SCRAPES_FILE
+    if not path.exists():
+        return []
+    return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("scrape_configs") or []
 
-    yaml_obj = [
-        {
 
-            "global": {
-                "scrape_interval": GLOBAL_SCRAPE_INTERVAL,
-                "evaluation_interval": GLOBAL_EVALUATION_INTERVAL,
-                "external_labels": {
-                    "monitor": EXTERNAL_LABELS_MONITOR
-                }
-            },
-            "rule_files": [
-                "/etc/prometheus/rules/*.yml"
-            ],
-            "alerting": {
-                "alertmanagers": [
-                    {
-                        "scheme": ALERT_MANAGER_SCHEME,
-                    },
-                    {
-                        "static_configs": [
-                            {
-                                "targets": [
-                                    f"alertmanager:{ALERT_MANAGER_PORT}"
-                                ]
-                            }
-                        ]
-                    }
-                ]
-            },
-            "scrape_configs": [
-                {
-                    "job_name": PROMETHEUS_SCRAPE_JOB_NAME,
-                    "static_configs": [
-                        {
-                            "targets": [
-                                f"localhost:{PROMETHEUS_PORT}"
-                            ]
-                        }
-                    ]
-                },
-                {
-                    "job_name": "docker-metrics-exporter",
-                    "static_configs": [
-                        {
-                            "targets": [
-                                "docker-metrics-exporter:9105"
-                            ]
-                        }
-                    ]
-                }
-            ]
-        }
-    ]
-    os.makedirs(
-        f'{os.getcwd()}/{MONITORING_FILES_PATH}/prometheus',
-        exist_ok=True
-    )
-
-    path = Path.cwd() / MONITORING_FILES_PATH / "prometheus" / PROMETHEUS_FILE
+def _write_app_scrapes(scrapes):
+    ''' Write the scrape jobs of the deployed apps '''
+    path = Path.cwd() / PROMETHEUS_APP_SCRAPES_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_yaml(yaml_obj, path)
-
-    return yaml_obj
+    data = {"scrape_configs": scrapes}
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return data
 
 
 def prometheus_scrape_generator(app_name: str, app_ip: str):
-    ''' Generate prometheus.yml file '''
-    with open(f"{MONITORING_FILES_PATH}/prometheus/{PROMETHEUS_FILE}", "r", encoding="utf-8") as file_to_read:
-        file_data = yaml.safe_load(file_to_read)
-        search = [scrape for scrape in file_data['scrape_configs'] if scrape['job_name'] == app_name]
-        if not search:
-            file_data['scrape_configs'].append({
-                "job_name": app_name,
-                "scrape_interval": PROMETHEUS_SCRAPE_INTERVAL,
-                "static_configs": [
-                    {
-                        "targets": [
-                            f"{app_ip}:{TARGET_PORT}"
-                        ]
-                    }
-                ]
-            })
-            file_to_read.close()
-        else:
-            search[0]['static_configs'][0]['targets'] = [f"{app_ip}:{TARGET_PORT}"]
-            file_to_read.close()
-
-    with open(f"{MONITORING_FILES_PATH}/prometheus/{PROMETHEUS_FILE}", "w", encoding="utf-8") as file_to_write:
-        yaml.dump(file_data, file_to_write)
-        file_to_write.close()
-
-    return file_data
+    ''' Add or update the scrape job of an app '''
+    scrapes = [scrape for scrape in _read_app_scrapes() if scrape["job_name"] != app_name]
+    scrapes.append({
+        "job_name": app_name,
+        "scrape_interval": PROMETHEUS_SCRAPE_INTERVAL,
+        "static_configs": [{"targets": [f"{app_ip}:{TARGET_PORT}"]}],
+    })
+    return _write_app_scrapes(scrapes)
 
 
 def prometheus_scrape_remove(app_name: str):
-    ''' Remove prometheus scrape config '''
-    with open(f"{MONITORING_FILES_PATH}/prometheus/{PROMETHEUS_FILE}", "r", encoding="utf-8") as file_to_read:
-        file_data = yaml.safe_load(file_to_read)
-        file_data['scrape_configs'] = [
-            scrape for scrape in file_data['scrape_configs'] if scrape['job_name'] != app_name]
-        file_to_read.close()
-    with open(f"{MONITORING_FILES_PATH}/prometheus/{PROMETHEUS_FILE}", "w", encoding="utf-8") as file_to_write:
-        yaml.dump(file_data, file_to_write)
-        file_to_write.close()
-
-    return file_data
+    ''' Remove the scrape job of an app '''
+    return _write_app_scrapes(
+        [scrape for scrape in _read_app_scrapes() if scrape["job_name"] != app_name])
 
 
 def generate_app_rules_yml(app_id: int, db: Session):

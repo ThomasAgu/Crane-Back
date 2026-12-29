@@ -132,3 +132,5 @@ dmypy.json
 sql_app.db*
 api/files/temp/
 api/files/monitoring/rules/app_*.yml
+api/files/monitoring/rules/custom_alerts.yml
+api/files/monitoring/prometheus/scrape/*.yml

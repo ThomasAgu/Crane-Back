@@ -24,36 +24,60 @@ desarrolladores que necesiten crear y desplegar servicios en contenedores simula
 ### Se encuentra a su disposición la colección de Postman en el repositorio
 
 
-### Requisitos
+### Inicio rápido
+
+Requisitos: Git y Docker con Compose v2.23.1 o posterior (Docker Desktop ya lo incluye).
+
+```sh
+git clone https://github.com/ThomasAgu/Crane-Back.git
+cd Crane-Back
+docker compose up -d --build
 ```
+
+El primer inicio descarga las imágenes y compila el frontend. Después abre
+`http://localhost:3000` y crea una cuenta. Para tener un administrador, configura
+`ADMIN_EMAIL` y `ADMIN_PASSWORD` antes de iniciar (ver Configuración).
+
+| Servicio | Dirección |
+|---|---|
+| Aplicación | http://localhost:3000 |
+| API y Swagger | http://localhost:8000/docs |
+| Prometheus | http://localhost:9090 |
+| Alertmanager | http://localhost:9093 |
+
+| Acción | Comando |
+|---|---|
+| Ver el estado | `docker compose ps` |
+| Ver los logs de la API | `docker compose logs -f api` |
+| Detener | `docker compose down` |
+| Actualizar | `git pull` y `docker compose up -d --build` |
+
+Los puertos solo aceptan conexiones desde tu computadora. La API monta el socket
+de Docker y puede controlar el daemon: no la expongas a Internet.
+
+#### Usar la versión de Vercel
+
+https://crane-beige.vercel.app usa el backend que corre en tu computadora. Inicia
+CRANE con los comandos anteriores y acepta el permiso de acceso a la red local si
+el navegador lo pide. Si no conecta, usa http://localhost:3000.
+
+### Desarrollo
+
+Para compilar una copia local del frontend, define `CRANE_FRONT_CONTEXT` en `.env`
+con su ruta.
+
+Para ejecutar la API fuera de Docker, define `ALERTMANAGER_CONFIG=alertmanager.host.yml`
+en `.env` y ejecuta:
+
+```sh
+docker compose up -d opa prometheus alertmanager docker-metrics-exporter
+python -m venv .venv
+# Windows: .venv\Scripts\activate   Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn main:app --reload
 ```
-#### Importante: El docker daemon debe estar iniciado, de lo contrario recibiremos una advertencia y el servidor no se iniciará.
 
-Para levantar el sistema completo en contenedores, incluyendo API, OPA,
-Prometheus, Alertmanager y el exportador de métricas Docker:
-
-```sh
-docker compose up --build -d
-```
-
-Se requiere Docker Compose v2.20 o posterior.
-
-La API queda disponible en `http://localhost:8000`. Para detener el sistema:
-
-```sh
-docker compose down
-```
-
-La API dentro de Compose necesita acceso al socket de Docker para desplegar las
-aplicaciones administradas por CRANE, y el exportador lo usa para leer métricas.
-Montar ese socket permite controlar el daemon Docker; usa este Compose solo en
-un entorno de confianza.
-
-Para desarrollo local, se pueden iniciar primero las dependencias con
-`docker compose up -d opa prometheus alertmanager docker-metrics-exporter`
-y luego ejecutar Uvicorn en el host.
+Tests: `pip install pytest` y `python -m pytest tests`.
 
 ### Configuración
 
@@ -65,6 +89,7 @@ Copia `.env.example` como `.env` y completa los valores:
 | `JWT_EXPIRATION_TIME_MINUTES` | Duración de la sesión en minutos (480 por defecto). |
 | `ADMIN_EMAIL` y `ADMIN_PASSWORD` | Crean el primer administrador al iniciar. No modifican un usuario existente. |
 | `GOOGLE_CLIENT_ID` | Habilita el inicio de sesión con Google (opcional). |
+| `CORS_ORIGINS` | Orígenes que pueden llamar a la API, separados por comas. |
 
 La base `sql_app.db` se crea al iniciar la API y no se versiona.
 
@@ -99,10 +124,10 @@ verdadera.
 
 Configura `PROMETHEUS_URL` para instalaciones personalizadas. El Compose raíz
 configura `http://prometheus:9090` dentro de la red del sistema; al ejecutar la
-API en el host, el valor predeterminado es `http://localhost:9090`.
+API en el host, el valor predeterminado es `http://127.0.0.1:9090`.
 El recolector de escenarios usa `ALERTMANAGER_API_URL`; Compose la configura
 como `http://alertmanager:9093/api/v2/alerts` y, al ejecutar la API en el host,
-el valor predeterminado es `http://localhost:9093/api/v2/alerts`.
+el valor predeterminado es `http://127.0.0.1:9093/api/v2/alerts`.
 Los contenedores de aplicaciones existentes deben redeplegarse una vez para
 obtener las etiquetas de aplicación y conectarse a la red administrada por el
 Compose raíz.

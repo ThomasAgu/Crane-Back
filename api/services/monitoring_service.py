@@ -1,7 +1,6 @@
 ''' This module contains the services for starting, stopping and restarting the monitoring services. '''
 from fastapi import HTTPException
 from python_on_whales import docker
-from api.services.generator_service import prometheus_yaml_generator
 
 MONITORING_CONTAINERS = [
     "prometheus",
@@ -12,7 +11,6 @@ MONITORING_CONTAINERS = [
 async def start_monitoring():
     ''' Start Prometheus and Alert Manager services'''
     try:
-        prometheus_yaml_generator()
         docker.container.start(MONITORING_CONTAINERS)
         return {"message": "Monitoring started successfully"}
     except Exception as e:

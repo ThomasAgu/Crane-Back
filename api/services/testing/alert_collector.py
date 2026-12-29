@@ -27,7 +27,7 @@ def get_alertmanager_api_url() -> str:
     """Return the configured Alertmanager URL for the current process environment."""
     return os.getenv(
         "ALERTMANAGER_API_URL",
-        "http://localhost:9093/api/v2/alerts",
+        "http://127.0.0.1:9093/api/v2/alerts",
     )
 
 

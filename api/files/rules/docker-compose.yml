@@ -4,7 +4,7 @@ services:
     container_name: opa
     restart: always
     ports:
-      - "8181:8181"
+      - "127.0.0.1:8181:8181"
     volumes:
       - ./policy:/policy:ro
     command:

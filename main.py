@@ -25,6 +25,7 @@ from api.config.constants import (
     ADMIN_EMAIL,
     ADMIN_PASSWORD,
     API_PREFIX,
+    CORS_ORIGINS,
     OPA_ALERT_RULES_CONFIG_NAME,
     OPA_ALERT_RULES_CONFIG_FILE,
 )
@@ -39,13 +40,6 @@ from api.db.schemas import ActionCreate, ScenarioCreate
 from fastapi.middleware.cors import CORSMiddleware
 
 dictConfig(LogConfig().dict())
-
-# --- CORS configuration ---
-origins = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "https://crane-beige.vercel.app/"
-]
 
 load_dotenv()
 app = FastAPI()
@@ -135,6 +129,12 @@ async def startup_event():
 
 router = APIRouter()
 
+
+@router.get("/v1/health", tags=["Health"], description="Check that the API is running")
+def health():
+    return {"status": "ok"}
+
+
 router.include_router(authRouter, prefix="/v1/auth")
 router.include_router(ruleRouter, prefix="/v1/rules")
 router.include_router(monitoringRouter, prefix="/v1/monitoring")
@@ -156,11 +156,7 @@ app.include_router(router, prefix=API_PREFIX)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "https://crane-beige.vercel.app"
-    ],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*", "Authorization"], 
