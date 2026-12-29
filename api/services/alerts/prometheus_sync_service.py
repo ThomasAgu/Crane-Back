@@ -13,7 +13,7 @@ from api.config.constants import PROMETHEUS_QUERY_TIMEOUT_SECONDS, PROMETHEUS_UR
 logger = logging.getLogger("api-log")
 
 
-RULES_DIR = os.path.join(os.path.dirname(__file__), "..", "files", "monitoring", "rules")
+RULES_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "files", "monitoring", "rules")
 CUSTOM_ALERTS_FILE = os.path.join(RULES_DIR, "custom_alerts.yml")
 
 

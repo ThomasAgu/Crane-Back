@@ -1,8 +1,8 @@
 ''' This module contains the routes for the Permission model.'''
 from typing import List
-from api.services.policy_update_service import update_opa_policies_from_db
+from api.services.permissions.policy_update_service import update_opa_policies_from_db
 from fastapi import Depends
-from api.routes.auth_routes import verify_jwt
+from api.services.permissions.auth_service import verify_jwt
 from api.db.schemas import Permission
 from api.db.crud.permission_crud import get_all
 from fastapi import APIRouter

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from api.db.database import get_db
 from api.db.crud.role_crud import get_all, get_by_id, create, update, delete, create_for_user, remove_user, get_roles_by_user, get_permissions_for_role, assign_permission_to_role, delete_permission_from_role 
 from api.db.schemas import Permission, RoleCreate, RoleUpdate, Role, RolePermission
-from api.routes.auth_routes import verify_jwt
+from api.services.permissions.auth_service import verify_jwt
 from api.db.schemas import UserRole
 from api.db.crud import user_crud as UserRepository
 

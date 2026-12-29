@@ -1,9 +1,9 @@
 ''' This module contains the routes for alert routes'''
 from fastapi import APIRouter, Depends
-from api.routes.auth_routes import get_owned_app
+from api.services.permissions.auth_service import get_owned_app
 from sqlalchemy.orm import Session
 from api.db.database import get_db
-import api.services.alert_service as AlertService
+import api.services.alerts.alert_service as AlertService
 from api.schemas.alert import CustomAlert as CustomAlertSchema
 
 alertRouter = APIRouter()

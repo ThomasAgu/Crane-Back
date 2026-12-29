@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock, Mock
 
-from api.services.testing.alert_collector import AlertCollector, AlertEvent
+from api.services.scenarios.alert_collector import AlertCollector, AlertEvent
 
 
 class AlertCollectorTests(unittest.IsolatedAsyncioTestCase):

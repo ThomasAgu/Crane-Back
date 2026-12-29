@@ -12,9 +12,9 @@ from fastapi import HTTPException
 from api.clients import docker_client, opa_client
 from api.config import constants
 from api.db import database, models
-from api.services import prometheus_sync_service, rbac_policy_service
-
-from conftest import DATABASE_FILE, REPOSITORY_ROOT
+from api.services.alerts import prometheus_sync_service
+from api.services.permissions import rbac_policy_service
+from conftest import DATABASE_FILE, REPOSITORY_ROOT, RULES_DIRECTORY
 
 
 def test_the_suite_is_isolated():
@@ -103,7 +103,7 @@ class TestOpaClient:
     def test_server_not_running(self, server):
         server.check_connection.return_value = "No"
         with pytest.raises(HTTPException) as error:
-            opa_client.get_policies()
+            opa_client.get_opa_raw_data("d")
         assert error.value.status_code == 404
 
     def test_missing_decisions_are_never_an_approval(self, server):
@@ -120,18 +120,15 @@ class TestOpaClient:
             opa_client.update_policies_file("otra", "x.rego")
 
     def test_remaining_operations_are_forwarded(self, server):
-        assert opa_client.get_policies() == ["rbac"]
         assert opa_client.update_or_create_opa_data({}, "d") is True
         opa_client.get_opa_raw_data("d")
-        opa_client.create_opa_policy("contenido", "p")
-        opa_client.update_policy("p", "contenido")
-        opa_client.delete_opa_policy("p")
         server.get_opa_raw_data.assert_called_once_with("d")
-        assert server.update_opa_policy_fromstring.call_count == 2
-        server.delete_opa_policy.assert_called_once_with("p")
 
 
 class TestPrometheusSync:
+    def test_rules_are_written_where_prometheus_reads_them(self):
+        assert RULES_DIRECTORY == REPOSITORY_ROOT / constants.MONITORING_FILES_PATH / "rules"
+
     def test_writes_every_alert(self, db, make_user, make_app, isolated_files):
         app = make_app(make_user("ana"))
         sync = prometheus_sync_service.sync_alerts_to_prometheus

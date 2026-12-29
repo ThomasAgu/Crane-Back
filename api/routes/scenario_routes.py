@@ -2,9 +2,9 @@
 from fastapi import Depends, APIRouter
 from sqlalchemy.orm import Session
 from api.db.database import get_db
-from api.routes.auth_routes import verify_jwt
+from api.services.permissions.auth_service import verify_jwt
 from api.schemas.scenario import ScenarioExecutionRequest
-from api.services.scenario_service import get_scenarios, manage_scenario
+from api.services.scenarios.scenario_service import get_scenarios, manage_scenario
 
 scenarioRouter = APIRouter()
 

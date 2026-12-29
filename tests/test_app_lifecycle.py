@@ -2,10 +2,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from api.services import crane_service
-
-
-class CraneServiceStartTests(unittest.IsolatedAsyncioTestCase):
+from api.services.apps import app_lifecycle
+class AppStartTests(unittest.IsolatedAsyncioTestCase):
     async def test_start_refreshes_prometheus_target_after_compose_start(self):
         db = object()
         compose = SimpleNamespace(build=Mock(), up=Mock())
@@ -18,25 +16,25 @@ class CraneServiceStartTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(
-                crane_service,
+                app_lifecycle,
                 "get_app_with_docker",
                 new=AsyncMock(return_value=app),
             ),
             patch.object(
-                crane_service.asyncio,
+                app_lifecycle.asyncio,
                 "to_thread",
                 new=AsyncMock(return_value=[]),
             ),
             patch.object(
-                crane_service,
+                app_lifecycle,
                 "get_router_dir",
                 new=AsyncMock(return_value=proxy_route),
             ),
-            patch.object(crane_service, "prometheus_scrape_generator") as update_scrape,
-            patch.object(crane_service, "trigger_prometheus_reload") as reload_prometheus,
-            patch.object(crane_service, "docker_compose_remove") as remove_compose,
+            patch.object(app_lifecycle, "prometheus_scrape_generator") as update_scrape,
+            patch.object(app_lifecycle, "trigger_prometheus_reload") as reload_prometheus,
+            patch.object(app_lifecycle, "docker_compose_remove") as remove_compose,
         ):
-            result = await crane_service.start(db, 1)
+            result = await app_lifecycle.start(db, 1)
 
         compose.build.assert_called_once_with()
         compose.up.assert_called_once_with(detach=True)

@@ -11,9 +11,9 @@ from fastapi import HTTPException
 from api.db import models
 from api.db.crud import role_crud
 from api.routes import apps_routes, notification_routes, report_routes
-from api.services import docker_hub_service, monitoring_service, report_service, rule_service
-
-
+from api.services.apps import docker_hub_service
+from api.services.monitoring import monitoring_service, report_service
+from api.services.permissions import rule_service
 @pytest.fixture
 def admin(make_user, auth):
     return auth(make_user("admin", "ADMIN", "USER"))
@@ -179,8 +179,8 @@ class TestStreams:
     @pytest.mark.parametrize("module,name,endpoint,values", [
         (notification_routes, "_get_notifications_after", "stream_notifications", {"after_id": 0}),
         (report_routes, "_get_alerts_after", "stream_alerts", {"after_id": 0}),
-        (apps_routes.CraneService, "logs", "stream_logs", {"interval_seconds": 2}),
-        (apps_routes.CraneService, "stats", "stream_stats", {"interval_seconds": 5}),
+        (apps_routes.AppQueries, "logs", "stream_logs", {"interval_seconds": 2}),
+        (apps_routes.AppQueries, "stats", "stream_stats", {"interval_seconds": 5}),
     ])
     def test_unexpected_errors_are_reported_and_the_stream_goes_on(
         self, db, make_user, make_app, monkeypatch, module, name, endpoint, values
@@ -190,7 +190,7 @@ class TestStreams:
         monkeypatch.setattr(module, name, Mock(side_effect=RuntimeError("detalle interno")))
         if endpoint != "stream_notifications":
             values = {**values, "app_id": app.id}
-        routes = module if module is not apps_routes.CraneService else apps_routes
+        routes = module if module is not apps_routes.AppQueries else apps_routes
         chunks = self.read(getattr(routes, endpoint), 2, user_id=user.id, **values)
         assert len(chunks) == 2
         assert all("event: error" in chunk and "detalle interno" not in chunk for chunk in chunks)
@@ -201,20 +201,20 @@ class TestStreams:
     def test_only_client_errors_end_app_streams(self, db, monkeypatch, name, endpoint, interval):
         for status, expected in ((503, 2), (404, 1)):
             error = HTTPException(status_code=status, detail="sin datos")
-            monkeypatch.setattr(apps_routes.CraneService, name, AsyncMock(side_effect=error))
+            monkeypatch.setattr(apps_routes.AppQueries, name, AsyncMock(side_effect=error))
             chunks = self.read(
                 getattr(apps_routes, endpoint), 2, app_id="1", interval_seconds=interval, user_id=1
             )
             assert len(chunks) == expected
 
     def test_logs_only_send_new_lines(self, db, monkeypatch):
-        monkeypatch.setattr(apps_routes.CraneService, "logs", AsyncMock(side_effect=["a", "a\nb"]))
+        monkeypatch.setattr(apps_routes.AppQueries, "logs", AsyncMock(side_effect=["a", "a\nb"]))
         chunks = self.read(apps_routes.stream_logs, 2, app_id="1", interval_seconds=2, user_id=1)
         lines = [json.loads(chunk.split("data: ")[1])["lines"] for chunk in chunks]
         assert lines == [["a"], ["b"]]
 
     def test_stats(self, db, monkeypatch):
-        monkeypatch.setattr(apps_routes.CraneService, "stats", AsyncMock(return_value=[{"cpu": 1}]))
+        monkeypatch.setattr(apps_routes.AppQueries, "stats", AsyncMock(return_value=[{"cpu": 1}]))
         [chunk] = self.read(apps_routes.stream_stats, app_id="1", interval_seconds=5, user_id=1)
         assert 'data: {"app_id":"1","stats":[{"cpu":1}]}' in chunk
 

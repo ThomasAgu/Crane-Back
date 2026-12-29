@@ -3,7 +3,7 @@
 from pathlib import Path
 from api.clients.opa_client import update_policies_file
 from api.config.constants import OPA_RBAC_CONFIG_FILE, OPA_RBAC_CONFIG_NAME
-from api.services.rbac_policy_service import (
+from api.services.permissions.rbac_policy_service import (
     build_dynamic_rego,
     parse_role_permissions_from_rego,
     write_rego_file,

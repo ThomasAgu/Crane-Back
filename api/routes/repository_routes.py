@@ -2,9 +2,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from api.db.database import get_db
-from api.routes.auth_routes import get_owned_app, verify_jwt, verify_moderator
+from api.services.permissions.auth_service import get_owned_app, verify_jwt, verify_moderator
 from api.schemas import repository_item 
-from api.services import repository_item_service as RepositoryItemService   
+from api.services.community import repository_item_service as RepositoryItemService
 repositoryRouter = APIRouter()
 
 @repositoryRouter.get(

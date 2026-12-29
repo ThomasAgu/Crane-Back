@@ -6,21 +6,19 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from api.db import models
-from api.services import alert_service
-
-
+from api.services.alerts import alert_actions, alert_webhook
 @pytest.fixture
 def docker_actions(monkeypatch):
     actions = Mock(start=AsyncMock(), scale=AsyncMock())
-    monkeypatch.setattr(alert_service, "start", actions.start)
-    monkeypatch.setattr(alert_service, "scale", actions.scale)
+    monkeypatch.setattr(alert_actions, "start", actions.start)
+    monkeypatch.setattr(alert_actions, "scale", actions.scale)
     return actions
 
 
 @pytest.fixture
 def rules(monkeypatch):
     configured = {}
-    monkeypatch.setattr(alert_service, "get_opa_raw_data", lambda _name: {"result": configured})
+    monkeypatch.setattr(alert_webhook, "get_opa_raw_data", lambda _name: {"result": configured})
     return configured
 
 
@@ -85,7 +83,7 @@ def test_alerts_that_cannot_be_matched_are_ignored(db, app, rules, docker_action
 
 
 async def _run(action, db, app):
-    await getattr(alert_service, action)(db, app)
+    await alert_actions.ACTIONS[action](db, app)
 
 
 @pytest.mark.parametrize("action,scales", [

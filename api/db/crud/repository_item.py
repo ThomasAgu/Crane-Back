@@ -21,12 +21,6 @@ def get_by_id_with_stats(db, repository_item_id: int, user_id: int):
 
     return map_repository_item_result(row) 
 
-def get_by_state(db, state: str, user_id: int, skip: int = 0, limit: int = 100):
-    ''' Get repository items by state '''
-    query = build_repository_items_with_stats_query(db, user_id)
-    rows = query.filter(models.RepositoryItem.state == state).offset(skip).limit(limit).all()
-    return [map_repository_item_result(row) for row in rows]
-
 def get_by_id(db, repository_item_id: int):
     ''' Get repository item by ID without user context '''
     return db.query(models.RepositoryItem).filter(models.RepositoryItem.id == repository_item_id).first()
@@ -95,33 +89,6 @@ def build_repository_items_with_stats_query(db, user_id: int):
 
     return query
 
-
-def vote_up(db, repository_item_id: int):
-    ''' Vote up a repository item by ID '''
-    repository_item = get_by_id(db, repository_item_id)
-    if repository_item:
-        repository_item.votes_up += 1
-        db.commit()
-        db.refresh(repository_item)
-    return repository_item
-
-def vote_down(db, repository_item_id: int):
-    ''' Vote down a repository item by ID '''
-    repository_item = get_by_id(db, repository_item_id)
-    if repository_item:
-        repository_item.votes_down -= 1
-        db.commit()
-        db.refresh(repository_item)
-    return repository_item
-
-def favourite(db, repository_item_id: int):
-    ''' Favourite a repository item by ID '''
-    repository_item = get_by_id(db, repository_item_id)
-    if repository_item:
-        repository_item.favourites += 1
-        db.commit()
-        db.refresh(repository_item)
-    return repository_item
 
 def download(db, repository_item_id: int):
     ''' Increment download count for a repository item by ID '''

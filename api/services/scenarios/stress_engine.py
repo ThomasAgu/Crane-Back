@@ -333,7 +333,7 @@ class StressEngine:
             "host_header": self.host_header,
         }
         completed = subprocess.run(
-            [sys.executable, "-m", "api.services.testing.locust_worker"],
+            [sys.executable, "-m", "api.services.scenarios.locust_worker"],
             input=json.dumps(request),
             capture_output=True,
             text=True,

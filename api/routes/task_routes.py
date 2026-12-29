@@ -3,9 +3,8 @@ from sqlalchemy.orm import Session
 
 from api.db.database import get_db
 from api.db.schemas import TaskCreate, TaskGroupCreate
-from api.routes.auth_routes import verify_jwt
-from api.services import task_service as TaskService
-
+from api.services.permissions.auth_service import verify_jwt
+from api.services.community import task_service as TaskService
 taskRouter = APIRouter()
 
 @taskRouter.get(

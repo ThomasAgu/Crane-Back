@@ -1,6 +1,6 @@
 import json
 
-from api.services.sse_service import format_sse, get_new_log_lines
+from api.services.monitoring.sse_service import format_sse, get_new_log_lines
 
 
 def test_format_sse_encodes_event_data_and_id():

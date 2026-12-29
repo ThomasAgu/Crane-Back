@@ -4,14 +4,14 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from api.services.testing.stress_engine import StressEngine, StressResult
+from api.services.scenarios.stress_engine import StressEngine, StressResult
 
 
 class StressEngineTests(unittest.TestCase):
     def test_import_does_not_load_locust_into_the_api_process(self):
         check = (
             "import sys; "
-            "import api.services.testing.stress_engine; "
+            "import api.services.scenarios.stress_engine; "
             "assert 'locust' not in sys.modules"
         )
         completed = subprocess.run(
@@ -54,7 +54,7 @@ class StressEngineTests(unittest.TestCase):
             host_header="demo-api.docker.localhost",
         )
 
-        with patch("api.services.testing.stress_engine.subprocess.run", return_value=completed) as run:
+        with patch("api.services.scenarios.stress_engine.subprocess.run", return_value=completed) as run:
             engine._locust_blocking(
                 result,
                 "get",

@@ -24,14 +24,6 @@ def get_opa_client():
     return opa_client
 
 
-def get_policies():
-    """
-    Fetch all available policies.
-    """
-    opa_client = get_opa_client()
-    return opa_client.get_policies_list()
-
-
 def get_opa_raw_data(name):
     """
     Fetch raw data from OPA server.
@@ -63,22 +55,6 @@ def check_policy(policy_name, rule_name, input_data):
     raise HTTPException(status_code=404, detail="Policy decision not found")
 
 
-def create_opa_policy(policy_content, policy_name):
-    """
-    Create a new policy in OPA.
-    """
-    opa_client = get_opa_client()
-    return opa_client.update_opa_policy_fromstring(policy_content, policy_name)
-
-
-def update_policy(policy_status, policy_content):
-    """
-    Update an existing policy or create a new one if it doesn't exist.
-    """
-    opa_client = get_opa_client()
-    return opa_client.update_opa_policy_fromstring(policy_content, policy_status)
-
-
 def update_policies_file(name, path, force=False):
     """
     Update the policies file.
@@ -93,14 +69,6 @@ def update_policies_file(name, path, force=False):
     raise HTTPException(
         status_code=404, detail="The policy was not saved in the OPA server. Please check the file and try again. Also, make sure the OPA server is running."
     )
-
-
-def delete_opa_policy(policy_name):
-    """
-    Delete a policy from OPA.
-    """
-    opa_client = get_opa_client()
-    return opa_client.delete_opa_policy(policy_name)
 
 
 def delete_all_policies():

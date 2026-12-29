@@ -89,6 +89,26 @@ Los tests usan una base temporal y no se conectan a Docker, OPA ni Prometheus. L
 OPA real se omiten si `opa` no está instalado; en GitHub Actions siempre se ejecutan. La cobertura
 mínima está en `fail_under` de `pyproject.toml`: súbela cuando mejore, no la bajes.
 
+### Estructura del código
+
+| Carpeta | Contenido |
+|---|---|
+| `api/routes` | Endpoints: reciben la petición y llaman a los servicios. |
+| `api/services/apps` | Validación, archivo Compose, despliegue, ciclo de vida y consultas de las apps. |
+| `api/services/alerts` | Alertas propias, webhook de Alertmanager y acciones. |
+| `api/services/monitoring` | Métricas, reportes, exporter de Docker y formato de los streams. |
+| `api/services/permissions` | Sesiones, permisos con OPA, roles y usuarios. |
+| `api/services/community` | Grupos, tareas, repositorio y notificaciones. |
+| `api/services/scenarios` | Escenarios de caos y de carga. |
+| `api/db` | Modelos, migraciones y consultas (`crud`). |
+| `api/clients` | Conexiones con Docker y OPA. |
+| `api/schemas` | Datos que recibe y devuelve la API. |
+| `api/files` | Configuración de Prometheus, Alertmanager y OPA. Sus contenedores montan estas carpetas: no las muevas. |
+| `docs` | Notas históricas. |
+
+Una acción de alerta nueva se define en `api/services/alerts/alert_actions.py`, se agrega a `ACTIONS`
+y se declara en `api/files/firing_actions.json`.
+
 ### Configuración
 
 Copia `.env.example` como `.env` y completa los valores:
@@ -349,7 +369,7 @@ sequenceDiagram
 
 El reporte de ejecución se genera al terminar cada petición y se devuelve al
 cliente; esta ruta no lo guarda como historial en la base de datos. Es distinto
-del sistema de reportes históricos documentado en `REPORT_SYSTEM.md`.
+del sistema de reportes históricos documentado en [`docs/REPORT_SYSTEM.md`](docs/REPORT_SYSTEM.md).
 
 
 ### Endpoint de Prometheus:

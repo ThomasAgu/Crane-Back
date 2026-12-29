@@ -8,16 +8,16 @@ from fastapi import HTTPException
 
 from api.routes.scenario_routes import execute_scenario
 from api.schemas.scenario import ScenarioExecutionRequest
-from api.services.scenario_service import manage_scenario
-from api.services.testing.chaos_engine import (
+from api.services.scenarios.scenario_service import manage_scenario
+from api.services.scenarios.chaos_engine import (
     ChaosEngine,
     NETWORK_TOOLS_IMAGE,
     STRESS_TOOLS_IMAGE,
 )
-from api.services.testing.execution_manager import AppContext, ExecutionManager, ScenarioParams
-from api.services.testing.docker_resolver import DockerResolver, ResolvedContainer
-from api.services.testing.alert_collector import AlertEvent
-from api.services.testing.report_generator import ReportGenerator
+from api.services.scenarios.execution_manager import AppContext, ExecutionManager, ScenarioParams
+from api.services.scenarios.docker_resolver import DockerResolver, ResolvedContainer
+from api.services.scenarios.alert_collector import AlertEvent
+from api.services.scenarios.report_generator import ReportGenerator
 
 
 class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
@@ -132,7 +132,7 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
             network_name="crane-net",
         )
         with patch(
-            "api.services.testing.execution_manager.DockerResolver"
+            "api.services.scenarios.execution_manager.DockerResolver"
         ) as resolver_type:
             resolver_type.return_value.resolve = AsyncMock(return_value=resolved)
             context = await AppContext.from_app(app, "web")
@@ -164,7 +164,7 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
         client = SimpleNamespace(ps=Mock(return_value=containers))
 
         with patch(
-            "api.services.testing.docker_resolver.get_docker_client",
+            "api.services.scenarios.docker_resolver.get_docker_client",
             new=AsyncMock(return_value=client),
         ):
             resolved = await DockerResolver().resolve_all(
@@ -254,7 +254,7 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
         completed = SimpleNamespace(returncode=0, stdout="", stderr="")
 
         with patch(
-            "api.services.testing.chaos_engine.subprocess.run",
+            "api.services.scenarios.chaos_engine.subprocess.run",
             return_value=completed,
         ) as run:
             ChaosEngine._run_tc_blocking(
@@ -292,7 +292,7 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
         result = SimpleNamespace(add_event=Mock())
         sleep = AsyncMock()
 
-        with patch("api.services.testing.chaos_engine.asyncio.sleep", new=sleep):
+        with patch("api.services.scenarios.chaos_engine.asyncio.sleep", new=sleep):
             await engine.induce_latency(
                 client,
                 container,
@@ -352,7 +352,7 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
         )
         sleep = AsyncMock()
 
-        with patch("api.services.testing.chaos_engine.asyncio.sleep", new=sleep):
+        with patch("api.services.scenarios.chaos_engine.asyncio.sleep", new=sleep):
             await ChaosEngine._run_stress_ng(
                 client,
                 ["--cpu", "4"],
@@ -420,15 +420,15 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "api.services.scenario_service.ScenarioCrud.get_by_id",
+                "api.services.scenarios.scenario_service.ScenarioCrud.get_by_id",
                 return_value=scenario,
             ),
             patch(
-                "api.services.scenario_service.AppCrud.get_by_id",
+                "api.services.scenarios.scenario_service.AppCrud.get_by_id",
                 return_value=app,
             ) as get_app,
             patch(
-                "api.services.scenario_service._manager.execute",
+                "api.services.scenarios.scenario_service._manager.execute",
                 new=AsyncMock(return_value=report),
             ) as execute,
         ):
@@ -481,15 +481,15 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "api.services.scenario_service.ScenarioCrud.get_by_id",
+                "api.services.scenarios.scenario_service.ScenarioCrud.get_by_id",
                 return_value=scenario,
             ),
             patch(
-                "api.services.scenario_service.AppCrud.get_by_id",
+                "api.services.scenarios.scenario_service.AppCrud.get_by_id",
                 return_value=app,
             ),
             patch(
-                "api.services.scenario_service.AlertCrud.get_by_app_id",
+                "api.services.scenarios.scenario_service.AlertCrud.get_by_app_id",
                 return_value=[
                     SimpleNamespace(
                         overrides_global_alert="service_down",
@@ -498,7 +498,7 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
                 ],
             ),
             patch(
-                "api.services.scenario_service._manager.execute",
+                "api.services.scenarios.scenario_service._manager.execute",
                 new=AsyncMock(return_value=report),
             ) as execute,
         ):
@@ -533,15 +533,15 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "api.services.scenario_service.ScenarioCrud.get_by_id",
+                "api.services.scenarios.scenario_service.ScenarioCrud.get_by_id",
                 return_value=scenario,
             ),
             patch(
-                "api.services.scenario_service.AppCrud.get_by_id",
+                "api.services.scenarios.scenario_service.AppCrud.get_by_id",
                 return_value=app,
             ),
             patch(
-                "api.services.scenario_service._manager.execute",
+                "api.services.scenarios.scenario_service._manager.execute",
                 new=AsyncMock(return_value=report),
             ) as execute,
         ):
@@ -625,7 +625,7 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         manager = ExecutionManager()
         with patch(
-            "api.services.testing.execution_manager.ChaosEngine",
+            "api.services.scenarios.execution_manager.ChaosEngine",
             side_effect=create_engine,
         ) as engine_factory:
             result = await manager._run_chaos(params, context)
@@ -659,15 +659,15 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "api.services.scenario_service.ScenarioCrud.get_by_id",
+                "api.services.scenarios.scenario_service.ScenarioCrud.get_by_id",
                 return_value=scenario,
             ),
             patch(
-                "api.services.scenario_service.AppCrud.get_by_id",
+                "api.services.scenarios.scenario_service.AppCrud.get_by_id",
                 return_value=app,
             ),
             patch(
-                "api.services.scenario_service._manager.execute",
+                "api.services.scenarios.scenario_service._manager.execute",
                 new=AsyncMock(return_value=report),
             ) as execute,
         ):
@@ -706,11 +706,11 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             patch(
-                "api.services.scenario_service.ScenarioCrud.get_by_id",
+                "api.services.scenarios.scenario_service.ScenarioCrud.get_by_id",
                 return_value=scenario,
             ),
             patch(
-                "api.services.scenario_service.AppCrud.get_by_id",
+                "api.services.scenarios.scenario_service.AppCrud.get_by_id",
                 return_value=SimpleNamespace(is_template=False),
             ) as get_app,
         ):
@@ -751,11 +751,11 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "api.services.testing.execution_manager.AppContext.from_app",
+                "api.services.scenarios.execution_manager.AppContext.from_app",
                 new=AsyncMock(return_value=context),
             ) as resolve_context,
             patch(
-                "api.services.testing.execution_manager.AlertCollector",
+                "api.services.scenarios.execution_manager.AlertCollector",
                 return_value=collector,
             ),
             patch.object(
@@ -790,11 +790,11 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
     async def test_other_users_app_is_not_found(self):
         with (
             patch(
-                "api.services.scenario_service.ScenarioCrud.get_by_id",
+                "api.services.scenarios.scenario_service.ScenarioCrud.get_by_id",
                 return_value=SimpleNamespace(id=1),
             ),
             patch(
-                "api.services.scenario_service.AppCrud.get_by_id",
+                "api.services.scenarios.scenario_service.AppCrud.get_by_id",
                 return_value=None,
             ) as get_app,
         ):
@@ -833,11 +833,11 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"ALERTMANAGER_API_URL": alertmanager_url}),
             patch(
-                "api.services.testing.execution_manager.AppContext.from_app",
+                "api.services.scenarios.execution_manager.AppContext.from_app",
                 new=AsyncMock(return_value=context),
             ),
             patch(
-                "api.services.testing.execution_manager.AlertCollector",
+                "api.services.scenarios.execution_manager.AlertCollector",
                 return_value=collector,
             ) as collector_factory,
             patch.object(manager, "_run_stress", new=AsyncMock(return_value=object())),
@@ -914,11 +914,11 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "api.services.testing.execution_manager.AppContext.from_app",
+                "api.services.scenarios.execution_manager.AppContext.from_app",
                 new=AsyncMock(return_value=context),
             ),
             patch(
-                "api.services.testing.execution_manager.AlertCollector",
+                "api.services.scenarios.execution_manager.AlertCollector",
                 return_value=collector,
             ),
             patch.object(
@@ -933,7 +933,7 @@ class ScenarioExecutionTests(unittest.IsolatedAsyncioTestCase):
                 )),
             ),
             patch(
-                "api.services.testing.execution_manager.AlertHistoryCrud."
+                "api.services.scenarios.execution_manager.AlertHistoryCrud."
                 "get_alerts_by_date_range",
                 return_value=[alert],
             ) as get_history,

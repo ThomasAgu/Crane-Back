@@ -3,7 +3,7 @@ Routes for Docker Hub image search and details
 """
 from fastapi import APIRouter
 from typing import List, Dict, Any
-from api.services.docker_hub_service import search_docker_images, get_image_details
+from api.services.apps.docker_hub_service import search_docker_images, get_image_details
 
 dockerHubRouter = APIRouter(tags=["docker-hub"])
 

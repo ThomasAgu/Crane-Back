@@ -1,9 +1,5 @@
 from api.db import models
 
-def get_all(db, skip: int = 0, limit: int = 100):
-    ''' Get all repositems '''
-    return db.query(models.RepositoryItem).offset(skip).limit(limit).all()
-
 def get_by_user_id_and_repository_item_id(db, user_id: int, repository_item_id: int):
     ''' Get favourite by user ID and repository item ID '''
     return db.query(models.Favourite).filter(

@@ -7,9 +7,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from api.db import models
 from api.db.database import SessionLocal, get_db
-from api.routes.auth_routes import verify_jwt, verify_jwt_for_stream
-import api.services.notification_service as NotificationService
-from api.services.sse_service import format_sse
+from api.services.permissions.auth_service import verify_jwt, verify_jwt_for_stream
+import api.services.community.notification_service as NotificationService
+from api.services.monitoring.sse_service import format_sse
 
 notificationRouter = APIRouter()
 logger = logging.getLogger("api-log")

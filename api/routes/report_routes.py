@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 from api.db import models
 from api.db.crud.app_crud import get_by_id as get_app_by_id
 from api.db.database import SessionLocal, get_db
-from api.routes.auth_routes import get_owned_app, verify_jwt_for_stream
-import api.services.report_service as ReportService
-from api.services.sse_service import format_sse
+from api.services.permissions.auth_service import get_owned_app, verify_jwt_for_stream
+import api.services.monitoring.report_service as ReportService
+from api.services.monitoring.sse_service import format_sse
 
 reportRouter = APIRouter()
 logger = logging.getLogger("api-log")

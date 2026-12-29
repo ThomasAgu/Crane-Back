@@ -30,7 +30,7 @@ from api.config.constants import (
     OPA_ALERT_RULES_CONFIG_FILE,
 )
 from api.clients.opa_client import update_or_create_opa_data
-from api.services.policy_update_service import (
+from api.services.permissions.policy_update_service import (
     update_opa_policies_from_db,
     update_or_create_roles_and_permissions_in_db,
 )
@@ -105,8 +105,8 @@ def populate_scenarios(db):
 async def startup_event():
     ''' Start basic services on startup '''
     from api.db.database import SessionLocal
-    from api.services.prometheus_sync_service import sync_alerts_to_prometheus
-    from api.services.prometheus_sync_service import trigger_prometheus_reload
+    from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus
+    from api.services.alerts.prometheus_sync_service import trigger_prometheus_reload
     
     create_db_and_tables()
     # se va a ir esto me parece porque ya lo tenemos en base de datos

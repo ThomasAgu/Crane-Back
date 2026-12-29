@@ -153,22 +153,6 @@ def get_alerts_by_date_range(db: Session, app_id: int, start_date: datetime, end
     return alerts
 
 
-def get_alerts_by_status(db: Session, app_id: int, status: str, hours: int):
-    ''' Get alert history for an app filtered by status within a time range '''
-    start_time = datetime.now() - timedelta(hours=hours)
-    alerts = (
-        db.query(models.AlertHistory)
-        .filter(
-            models.AlertHistory.app_id == app_id,
-            models.AlertHistory.status == status,
-            models.AlertHistory.created_at >= start_time
-        )
-        .order_by(desc(models.AlertHistory.created_at))
-        .all()
-    )
-    return alerts
-
-
 def get_active_alerts(db: Session, app_id: int):
     ''' Get currently active (firing) alerts for an app '''
     subquery = (
@@ -194,15 +178,3 @@ def get_active_alerts(db: Session, app_id: int):
         .all()
     )
     return active_alerts
-
-
-def delete_old_alerts(db: Session, days: int = 90):
-    ''' Delete alert history older than specified days '''
-    cutoff_date = datetime.now() - timedelta(days=days)
-    deleted_count = (
-        db.query(models.AlertHistory)
-        .filter(models.AlertHistory.created_at < cutoff_date)
-        .delete()
-    )
-    db.commit()
-    return deleted_count
