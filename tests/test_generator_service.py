@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from api.schemas.app import App, Service
-from api.services.generator_service import (
+from api.services.apps.generator_service import (
     docker_compose_generator,
     prometheus_scrape_generator,
     prometheus_scrape_remove,
@@ -32,7 +32,7 @@ class ComposeGeneratorTests(unittest.TestCase):
             with (
                 patch("pathlib.Path.cwd", return_value=Path(temporary_directory)),
                 patch(
-                    "api.services.generator_service.get_config",
+                    "api.services.apps.generator_service.get_config",
                     return_value=proxy_config,
                 ),
             ):

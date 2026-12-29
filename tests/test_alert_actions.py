@@ -6,9 +6,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from api.db import models
-from api.services import alert_service
-
-
+from api.services.alerts import alert_service
 @pytest.fixture
 def docker_actions(monkeypatch):
     actions = Mock(start=AsyncMock(), scale=AsyncMock())

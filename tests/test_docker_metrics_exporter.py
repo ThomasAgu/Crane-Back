@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 from prometheus_client import CollectorRegistry, Counter, generate_latest
 
-from api.services.docker_metrics_exporter import (
+from api.services.monitoring.docker_metrics_exporter import (
     CONTAINER_UP,
     CONTAINER_RESTART_COUNT,
     _remove_container_metrics,

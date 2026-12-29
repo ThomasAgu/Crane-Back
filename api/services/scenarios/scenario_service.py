@@ -8,7 +8,7 @@ import api.db.crud.app_crud as AppCrud
 import api.db.crud.alert_crud as AlertCrud
 from sqlalchemy.orm import Session 
 
-from api.services.testing.execution_manager import ExecutionManager
+from api.services.scenarios.execution_manager import ExecutionManager
 
 _manager = ExecutionManager(alert_poll_interval=5)
  

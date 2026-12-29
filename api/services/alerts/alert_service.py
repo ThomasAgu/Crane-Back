@@ -11,8 +11,8 @@ import api.db.crud.alert_crud as AlertCrud
 import api.db.crud.app_policy_crud as AppPolicyCrud
 import api.db.crud.alert_history_crud as AlertHistoryCrud
 from api.config.constants import OPA_ALERT_RULES_CONFIG_NAME
-from api.services.crane_service import start, scale
-from api.services.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
+from api.services.apps.crane_service import start, scale
+from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
 from api.db.models import Action, AppPolicy, CustomAlert
 
 

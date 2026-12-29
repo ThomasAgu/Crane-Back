@@ -13,8 +13,7 @@ from api.clients import opa_client
 from api.db.crud import role_crud
 from api.db.schemas import RoleCreate
 from api.routes import auth_routes
-from api.services import policy_update_service
-
+from api.services.permissions import policy_update_service
 from conftest import REPOSITORY_ROOT, ROLE_PERMISSIONS
 
 OPA = os.getenv("OPA_BIN") or shutil.which("opa")

@@ -14,8 +14,8 @@ import api.db.crud.alert_crud as AlertCrud
 from api.schemas.app import App, AppDocker, ProxyRoute
 from api.clients.docker_client import get_docker_client
 from api.config.constants import PROMETHEUS_NETWORK_NAME
-from api.services.generator_service import docker_compose_generator, docker_compose_remove, prometheus_scrape_generator, prometheus_scrape_remove
-from api.services.prometheus_sync_service import trigger_prometheus_reload
+from api.services.apps.generator_service import docker_compose_generator, docker_compose_remove, prometheus_scrape_generator, prometheus_scrape_remove
+from api.services.alerts.prometheus_sync_service import trigger_prometheus_reload
 from api.db import models
 from datetime import datetime
 import re
@@ -440,7 +440,7 @@ async def create(db: Session, app: App, user_id: int):
     # If is template then is not necessary to generate docker-compose or start containers, just return the db_app
     if (db_app.is_template): 
         if alerts:
-            from api.services import alert_service as AlertService
+            from api.services.alerts import alert_service as AlertService
             try:
                 for alert in alerts:
                     await AlertService.create(db, db_app.id, alert, sync_prometheus=False)
@@ -480,11 +480,11 @@ async def create(db: Session, app: App, user_id: int):
 
         # Persist custom alerts and their policies after the app is deployed.
         if alerts:
-            from api.services import alert_service as AlertService
+            from api.services.alerts import alert_service as AlertService
             for alert in alerts:
                 await AlertService.create(db, db_app.id, alert, sync_prometheus=False)
 
-            from api.services.prometheus_sync_service import sync_alerts_to_prometheus
+            from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus
             await sync_alerts_to_prometheus(db)
 
         trigger_prometheus_reload()
@@ -562,7 +562,7 @@ async def copy(db: Session, app_id: int, user_id: int):
     try:
         original_alerts = getattr(app, 'custom_alerts', []) or []
         if original_alerts:
-            from api.services import alert_service as AlertService
+            from api.services.alerts import alert_service as AlertService
             for a in original_alerts:
                 try:
                     await AlertService.create(db, app_copy.id, a)
@@ -616,7 +616,7 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Los nombres de alertas de la aplicación no pueden repetirse.",
             )
-        from api.services.alert_service import validate_alert_actions
+        from api.services.alerts.alert_service import validate_alert_actions
         for alert in app.alerts:
             validate_alert_actions(db, alert)
 
@@ -745,7 +745,7 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
     AppCrud.update(db, db_app)
 
     if will_be_deployed and "alerts" in app.model_fields_set:
-        from api.services.prometheus_sync_service import sync_alerts_to_prometheus
+        from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus
         await sync_alerts_to_prometheus(db)
         trigger_prometheus_reload()
 

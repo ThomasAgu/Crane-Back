@@ -12,9 +12,9 @@ from fastapi import HTTPException
 from api.clients import docker_client, opa_client
 from api.config import constants
 from api.db import database, models
-from api.services import prometheus_sync_service, rbac_policy_service
-
-from conftest import DATABASE_FILE, REPOSITORY_ROOT
+from api.services.alerts import prometheus_sync_service
+from api.services.permissions import rbac_policy_service
+from conftest import DATABASE_FILE, REPOSITORY_ROOT, RULES_DIRECTORY
 
 
 def test_the_suite_is_isolated():
@@ -126,6 +126,9 @@ class TestOpaClient:
 
 
 class TestPrometheusSync:
+    def test_rules_are_written_where_prometheus_reads_them(self):
+        assert RULES_DIRECTORY == REPOSITORY_ROOT / constants.MONITORING_FILES_PATH / "rules"
+
     def test_writes_every_alert(self, db, make_user, make_app, isolated_files):
         app = make_app(make_user("ana"))
         sync = prometheus_sync_service.sync_alerts_to_prometheus

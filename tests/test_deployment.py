@@ -10,8 +10,7 @@ from fastapi import HTTPException
 
 from api.db import models
 from api.schemas.app import App
-from api.services import crane_service
-
+from api.services.apps import crane_service
 ALERT = {
     "alert": "Caida", "expr": "up == 0", "for_time": "1m",
     "severity": "critical", "summary": "s", "description": "d",

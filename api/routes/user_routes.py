@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-import api.services.user_service as UserService
+import api.services.permissions.user_service as UserService
 from api.routes.auth_routes import verify_jwt
 from api.db.database import get_db
 

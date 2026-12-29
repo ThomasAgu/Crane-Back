@@ -35,10 +35,11 @@ constants.SQLITE_FILE = f"sqlite:///{DATABASE_FILE.as_posix()}"
 from api.db import database, models
 from api.db.crud import permission_crud
 from api.routes import auth_routes
-from api.services import prometheus_sync_service
-from api.services.rbac_policy_service import parse_role_permissions_from_rego
+from api.services.alerts import prometheus_sync_service
+from api.services.permissions.rbac_policy_service import parse_role_permissions_from_rego
 
 AsyncClient = httpx.AsyncClient
+RULES_DIRECTORY = Path(prometheus_sync_service.RULES_DIR).resolve()
 ROLE_PERMISSIONS = parse_role_permissions_from_rego(
     str(REPOSITORY_ROOT / constants.OPA_RBAC_CONFIG_FILE)
 )

@@ -11,9 +11,9 @@ from fastapi import HTTPException
 from api.db import models
 from api.db.crud import role_crud
 from api.routes import apps_routes, notification_routes, report_routes
-from api.services import docker_hub_service, monitoring_service, report_service, rule_service
-
-
+from api.services.apps import docker_hub_service
+from api.services.monitoring import monitoring_service, report_service
+from api.services.permissions import rule_service
 @pytest.fixture
 def admin(make_user, auth):
     return auth(make_user("admin", "ADMIN", "USER"))

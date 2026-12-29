@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from api.services.crane_service import get_router_dir
+from api.services.apps.crane_service import get_router_dir
 
 
 class RouterDirectoryNetworkTests(unittest.IsolatedAsyncioTestCase):
@@ -19,7 +19,7 @@ class RouterDirectoryNetworkTests(unittest.IsolatedAsyncioTestCase):
         docker_client = SimpleNamespace(ps=lambda filters: [proxy])
 
         with patch(
-            "api.services.crane_service.PROMETHEUS_NETWORK_NAME",
+            "api.services.apps.crane_service.PROMETHEUS_NETWORK_NAME",
             "crane-prometheus-net",
         ):
             result = await get_router_dir("app-1", docker_client)

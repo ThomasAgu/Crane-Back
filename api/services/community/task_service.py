@@ -3,7 +3,7 @@ from fastapi import HTTPException
 import api.db.crud.task_crud as taskCrud
 import api.db.crud.task_group_crud as taskGroupCrud
 from api.db.crud.role_crud import is_admin
-from api.services.group_service import verify_group_manager
+from api.services.community.group_service import verify_group_manager
 
 async def get_visible_tasks(db, user_id: int):
     ''' Get every task for administrators, or the ones created by the user '''

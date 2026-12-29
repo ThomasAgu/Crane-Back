@@ -4,7 +4,7 @@ from unittest.mock import patch
 import httpx
 from fastapi import HTTPException
 
-from api.services.prometheus_metrics_service import (
+from api.services.monitoring.prometheus_metrics_service import (
     _build_report,
     get_container_stats_report,
     _query_expression,
@@ -95,7 +95,7 @@ class PrometheusMetricsQueryTests(unittest.IsolatedAsyncioTestCase):
 
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         with patch(
-            "api.services.prometheus_metrics_service.httpx.AsyncClient",
+            "api.services.monitoring.prometheus_metrics_service.httpx.AsyncClient",
             return_value=client,
         ):
             report = await get_container_stats_report(42, "1h", 1)
@@ -119,7 +119,7 @@ class PrometheusMetricsQueryTests(unittest.IsolatedAsyncioTestCase):
 
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         with patch(
-            "api.services.prometheus_metrics_service.httpx.AsyncClient",
+            "api.services.monitoring.prometheus_metrics_service.httpx.AsyncClient",
             return_value=client,
         ):
             with self.assertRaises(HTTPException) as error:

@@ -40,7 +40,7 @@ services:
     command:
       - python
       - -m
-      - api.services.docker_metrics_exporter
+      - api.services.monitoring.docker_metrics_exporter
     environment:
       DOCKER_METRICS_INTERVAL_SECONDS: "10"
       DOCKER_METRICS_PORT: "9105"

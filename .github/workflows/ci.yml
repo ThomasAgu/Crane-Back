@@ -45,7 +45,7 @@ jobs:
       - name: Coverage of authentication, permissions and Compose generator
         run: >
           coverage report --fail-under=85
-          --include="api/routes/auth_routes.py,api/clients/opa_client.py,api/services/rbac_policy_service.py,api/services/policy_update_service.py,api/services/generator_service.py,api/config/proxy.py"
+          --include="api/routes/auth_routes.py,api/clients/opa_client.py,api/services/permissions/rbac_policy_service.py,api/services/permissions/policy_update_service.py,api/services/apps/generator_service.py,api/config/proxy.py"
       - name: Coverage of changed lines
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

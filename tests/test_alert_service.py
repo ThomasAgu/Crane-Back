@@ -2,9 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from api.services import alert_service
-
-
+from api.services.alerts import alert_service
 class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
     async def test_global_alert_override_skips_global_history_and_actions(self):
         notification = {

@@ -10,9 +10,9 @@ from starlette import status
 from api.schemas.app import App
 from api.db.database import SessionLocal, get_db
 from api.routes.auth_routes import get_owned_app, verify_jwt, verify_jwt_for_stream
-import api.services.crane_service as CraneService
-import api.services.repository_item_service as RepositoryItemService
-from api.services.sse_service import format_sse, get_new_log_lines
+import api.services.apps.crane_service as CraneService
+import api.services.community.repository_item_service as RepositoryItemService
+from api.services.monitoring.sse_service import format_sse, get_new_log_lines
 
 appRouter = APIRouter()
 logger = logging.getLogger("api-log")

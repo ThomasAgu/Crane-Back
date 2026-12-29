@@ -3,9 +3,9 @@ This module contains the service functions for user operations
 '''
 import api.db.crud.user_crud as UserCrud
 from api.db.crud.role_crud import is_admin
-import api.services.role_service as RoleService
-import api.services.group_service as GroupService
-import api.services.repository_item_service as RepositoryService
+import api.services.permissions.role_service as RoleService
+import api.services.community.group_service as GroupService
+import api.services.community.repository_item_service as RepositoryService
 
 async def get_users(db):
     ''' Get all users '''

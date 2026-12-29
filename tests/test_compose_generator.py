@@ -3,8 +3,8 @@ import pytest
 import yaml
 
 from api.schemas.app import App, Service
-from api.services import generator_service
-from api.services.generator_service import docker_compose_generator
+from api.services.apps import generator_service
+from api.services.apps.generator_service import docker_compose_generator
 
 
 def generate(*services, **values):

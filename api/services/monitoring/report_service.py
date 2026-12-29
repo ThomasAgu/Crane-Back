@@ -2,7 +2,7 @@
 from datetime import datetime
 from sqlalchemy.orm import Session
 import api.db.crud.alert_history_crud as AlertHistoryCrud
-from api.services.prometheus_metrics_service import (
+from api.services.monitoring.prometheus_metrics_service import (
     get_container_stats_report as query_container_stats_report,
 )
 import json

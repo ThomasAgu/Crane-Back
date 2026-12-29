@@ -2,9 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from api.services import crane_service
-
-
+from api.services.apps import crane_service
 class CraneServiceStartTests(unittest.IsolatedAsyncioTestCase):
     async def test_start_refreshes_prometheus_target_after_compose_start(self):
         db = object()
