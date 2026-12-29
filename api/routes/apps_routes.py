@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 from api.schemas.app import App
 from api.db.database import SessionLocal, get_db
-from api.routes.auth_routes import verify_jwt, verify_jwt_for_stream
+from api.routes.auth_routes import get_owned_app, verify_jwt, verify_jwt_for_stream
 import api.services.crane_service as CraneService
 import api.services.repository_item_service as RepositoryItemService
 from api.services.sse_service import format_sse, get_new_log_lines
@@ -70,9 +70,15 @@ async def stop(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(g
 
 
 @appRouter.post("/{app_id}/scale", tags=["Apps"], description="Generate a new instance of the app services")
-async def scale(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    app = await CraneService.scale(db, app_id, db_user.id)
-    return app
+async def scale(app=Depends(get_owned_app), db: Session = Depends(get_db)):
+    count = (app.current_scale or 1) + 1
+    if app.max_scale is not None and count > app.max_scale:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="App is already at its maximum scale")
+
+    result = await CraneService.scale(db, app.id, count, app.user_id)
+    app.current_scale = count
+    db.commit()
+    return result
 
 
 @appRouter.post("/{app_id}/restart", tags=["Apps"], description="Restart services of the app")

@@ -459,11 +459,21 @@ class TestHttp:
         path = f"/apps/{make_app(user).id}"
         headers = auth(make_user("otro"))
         requests = [("GET", path), ("DELETE", path)] + [
-            ("POST", f"{path}/{action}") for action in ("start", "restart", "stop", "logs", "stats")
+            ("POST", f"{path}/{action}")
+            for action in ("start", "scale", "restart", "stop", "logs", "stats")
         ]
         for method, url in requests:
             assert call(method, url, headers).status_code == 404, url
         docker.compose.down.assert_not_called()
+
+    def test_scaling_adds_one_replica_up_to_the_maximum(self, db, user, make_app, auth, call, docker):
+        app = make_app(user, services=[{"name": "web", "image": "nginx"}], max_scale=2)
+        assert call("POST", f"/apps/{app.id}/scale", auth(user)).status_code == 200
+        docker.compose.up.assert_called_once_with(detach=True, scales={"web": 2})
+        assert call("POST", f"/apps/{app.id}/scale", auth(user)).status_code == 409
+        docker.compose.up.assert_called_once()
+        db.refresh(app)
+        assert (app.current_scale, json.loads(app.services)[0]["name"]) == (2, "web")
 
     def test_published_apps_cannot_be_deleted(self, db, user, make_app, auth, call, docker):
         app = make_app(user)
