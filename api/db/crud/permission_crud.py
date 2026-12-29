@@ -1,14 +1,10 @@
 from sqlalchemy.orm import Session
 from api.db import models, schemas
+from api.db.crud.role_crud import assign_permission_to_role, create as create_role, get_by_name
 
 def get_all(db: Session, skip: int = 0, limit: int = 100):
     ''' Get all permissions '''
     return db.query(models.Permission).offset(skip).limit(limit).all()
-
-def delete_all(db: Session):
-    ''' Delete all permissions '''
-    db.query(models.Permission).delete()
-    db.commit()
 
 def create(db: Session, permission: schemas.Permission):
     ''' Create a new permission '''
@@ -31,10 +27,6 @@ def populate_roles_and_permissions(db: Session, role_permissions: dict):
     """
     Add roles and permissions declared in Rego without removing database entries.
     """
-    from api.db.crud.role_crud import create as create_role
-    from api.db.crud.role_crud import get_by_name
-    from api.db.crud.role_crud import assign_permission_to_role
-
     for role_name, permissions in role_permissions.items():
         role = get_by_name(db, role_name)
         if role is None:

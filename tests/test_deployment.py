@@ -432,9 +432,7 @@ class TestOperations:
         assert scraped_jobs(isolated_files) == {f"demo-{app.id}": ["172.20.0.5:8080"]}
 
     def test_find_by_name(self, db, user, app):
-        assert run(crane_service.get_app_by_name(db, "demo", user.id))["id"] == app.id
-        with pytest.raises(HTTPException):
-            run(crane_service.get_app_by_name(db, "otra", user.id))
+        assert run(crane_service.get_app_by_name_and_user_id(db, "demo", user.id)).id == app.id
         assert run(crane_service.get_app_by_name_and_user_id(db, "otra", user.id)) is None
 
 

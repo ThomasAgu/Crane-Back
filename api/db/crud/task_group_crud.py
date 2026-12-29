@@ -21,7 +21,3 @@ def delete(db: Session, task_group_id: int):
         db.delete(task)
         db.commit()
     return task
-
-def get_tasks_by_group_id(db: Session, group_id: int):
-    ''' Get tasks assigned to a group by group ID '''
-    return db.query(models.GroupTask).filter(models.GroupTask.group_id == group_id).all()

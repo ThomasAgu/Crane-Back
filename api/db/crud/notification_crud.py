@@ -28,10 +28,6 @@ def delete(db: Session, notification_id: int, user_id: int):
         db.commit()
     return notification
 
-def get_unread_by_user_id(db: Session, user_id: int):
-    ''' Get unread notifications by user ID '''
-    return db.query(models.Notification).filter(models.Notification.user_id == user_id, models.Notification.read_by_user == False).all()
-
 def mark_as_read(db: Session, notification_id: int, user_id: int):
     ''' Mark a notification as read by ID '''
     notification = db.query(models.Notification).filter(models.Notification.id == notification_id, models.Notification.user_id == user_id).first()

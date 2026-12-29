@@ -2,7 +2,6 @@
 import pytest
 import yaml
 
-from api.db import models
 from api.schemas.app import App, Service
 from api.services import generator_service
 from api.services.generator_service import docker_compose_generator
@@ -105,23 +104,3 @@ def test_compose_files_are_only_removed_when_configured(monkeypatch):
     monkeypatch.setattr(generator_service, "REMOVE_TEMP_FILES", True)
     assert generator_service.docker_compose_remove("demo-7") == "App removed"
     assert not path.parent.exists()
-
-
-def test_app_rules_file(db, make_user, make_app):
-    app = make_app(make_user("ana"))
-    assert generator_service.generate_app_rules_yml(app.id, db) == f"No alerts found for app_id {app.id}"
-    db.add(models.CustomAlert(
-        app_id=app.id, alert="Caida", expr="up == 0", for_time="1m",
-        severity="critical", summary="s", description="d",
-    ))
-    db.commit()
-    result = generator_service.generate_app_rules_yml(app.id, db)
-    with open(result["path"], encoding="utf-8") as file:
-        rule = yaml.safe_load(file)["groups"][0]["rules"][0]
-    assert rule == {
-        "alert": "Caida",
-        "expr": "up == 0",
-        "for": "1m",
-        "labels": {"severity": "critical", "job": f"app-{app.id}"},
-        "annotations": {"summary": "s", "description": "d"},
-    }

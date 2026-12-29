@@ -27,10 +27,6 @@ def get_groups_by_user_id(db: Session, user_id: int):
         .all()
     )
 
-def get_created_by_user_id(db: Session, user_id: int):
-    ''' Get groups created by a user ID '''
-    return db.query(models.Group).filter(models.Group.created_by == user_id).all()
-
 def get_by_id(db: Session, group_id: int):
     ''' Get a group by ID with all members (including user info) and tasks (with intermediate data) '''
     return db.query(models.Group)\

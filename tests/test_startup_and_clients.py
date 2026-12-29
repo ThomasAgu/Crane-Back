@@ -103,7 +103,7 @@ class TestOpaClient:
     def test_server_not_running(self, server):
         server.check_connection.return_value = "No"
         with pytest.raises(HTTPException) as error:
-            opa_client.get_policies()
+            opa_client.get_opa_raw_data("d")
         assert error.value.status_code == 404
 
     def test_missing_decisions_are_never_an_approval(self, server):
@@ -120,15 +120,9 @@ class TestOpaClient:
             opa_client.update_policies_file("otra", "x.rego")
 
     def test_remaining_operations_are_forwarded(self, server):
-        assert opa_client.get_policies() == ["rbac"]
         assert opa_client.update_or_create_opa_data({}, "d") is True
         opa_client.get_opa_raw_data("d")
-        opa_client.create_opa_policy("contenido", "p")
-        opa_client.update_policy("p", "contenido")
-        opa_client.delete_opa_policy("p")
         server.get_opa_raw_data.assert_called_once_with("d")
-        assert server.update_opa_policy_fromstring.call_count == 2
-        server.delete_opa_policy.assert_called_once_with("p")
 
 
 class TestPrometheusSync:

@@ -1,5 +1,4 @@
 import json
-from datetime import datetime
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_
 from api.db import models, schemas
@@ -20,11 +19,6 @@ def get_by_name_and_user_id(db: Session, name: str, user_id: int):
 def get_all(db: Session, user_id: int = None, skip: int = 0, limit: int = 100):
     ''' Get all apps '''
     return db.query(models.App).filter(models.App.deleted_at == None).filter(or_(models.App.user_id == user_id, user_id is None)).offset(skip).limit(limit).all()
-
-def get_all_by_service(db: Session, skip: int = 0, limit: int = 100):
-    # Should be good if we only retrieve apps that have services defined, which should be the majority of them. We can add more filters if needed.
-    ''' Get all apps by service '''
-    return db.query(models.App).filter(models.App.deleted_at == None).offset(skip).limit(limit).all()
 
 def create(db: Session, user_app: schemas.AppCreate):
     ''' Create app '''
@@ -94,14 +88,6 @@ def update(db: Session, app: schemas.App):
     db.commit()
     db.refresh(app)
     return app
-
-
-def delete_logical(db: Session, app_id: str, user_id: int = None):
-    ''' Logical delete app '''
-    db_app = get_by_id(db, app_id, user_id)
-    db_app.deleted_at = datetime.now()
-    db.commit()
-    return db_app
 
 
 def delete_physical(db: Session, app_id: int, user_id: int = None):

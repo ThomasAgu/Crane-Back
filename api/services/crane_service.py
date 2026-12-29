@@ -970,18 +970,6 @@ async def get_apps_with_docker(db, user_id: int = None, skip: int = 0, limit: in
     return docker_apps
 
 
-async def get_app_by_name(db, app_name: str, user_id: int):
-    ''' Get app by name '''
-    app = AppCrud.get_by_name(db, app_name, user_id)
-    if not app:
-        raise HTTPException(status_code=404, detail="App not found")
-    app.services = json.loads(app.services)
-    _decode_app_environment(app)
-    app.operation_feedback = _operation_feedback(db, app.id)
-    app = {k: v for k, v in app.__dict__.items() if v is not None}
-    return app
-
-
 async def get_all(db, user_id: int, skip: int = 0, limit: int = 100):
     ''' Get all apps '''
     apps = AppCrud.get_all(db, user_id, skip, limit)

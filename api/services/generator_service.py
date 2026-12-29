@@ -6,10 +6,8 @@ import yaml
 from api.config.proxy import get_config
 from api.schemas.app import App
 from api.config.constants import (TEMP_FILES_PATH, PROMETHEUS_SCRAPE_INTERVAL, TARGET_PORT,
-                                  MONITORING_FILES_PATH, PROMETHEUS_APP_SCRAPES_FILE,
+                                  PROMETHEUS_APP_SCRAPES_FILE,
                                   REMOVE_TEMP_FILES, PROMETHEUS_NETWORK_NAME)
-from api.db.models import CustomAlert
-from sqlalchemy.orm import Session
 
 def write_yaml(obj, path):
     ''' Write yaml file '''
@@ -203,38 +201,3 @@ def prometheus_scrape_remove(app_name: str):
     ''' Remove the scrape job of an app '''
     return _write_app_scrapes(
         [scrape for scrape in _read_app_scrapes() if scrape["job_name"] != app_name])
-
-
-def generate_app_rules_yml(app_id: int, db: Session):
-    ''' Generate YAML file for application-specific Prometheus rules '''
-    alerts = db.query(CustomAlert).filter(CustomAlert.app_id == app_id).all()
-
-    if not alerts:
-        return f"No alerts found for app_id {app_id}"
-
-    rules = []
-    for alert in alerts:
-        rules.append({
-            "alert": alert.alert,
-            "expr": alert.expr,
-            "for": alert.for_time,
-            "labels": {
-                "severity": alert.severity,
-                "job": f"app-{alert.app_id}"
-            },
-            "annotations": {
-                "summary": alert.summary,
-                "description": alert.description
-            }
-        })
-
-    yaml_obj = [{"groups": [{"name": f"app-{app_id}-rules", "rules": rules}]}]
-
-    path = Path.cwd() / MONITORING_FILES_PATH / "rules" / f"app_{app_id}.yml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_yaml(yaml_obj, path)
-
-    return {
-        "path": str(path),
-        "yaml": yaml_obj
-    }

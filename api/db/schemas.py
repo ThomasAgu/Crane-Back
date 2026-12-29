@@ -42,29 +42,10 @@ class AppCreate(App):
     is_template: Optional[bool] = False
 
 
-class UserBase(BaseModel):
-    id: Optional[int]
-    services: list
-
-
 class UserCreate(BaseModel):
     full_name: Optional[str]
     email: str
     password: str
-
-
-class UserUpdate(UserBase):
-    password: str
-    is_active: bool
-
-
-class User(UserBase):
-    id: int
-    is_active: bool
-    services: list[App] = []
-
-    class Config:
-        from_attributes = True
 
 
 class UserLogin(BaseModel):
