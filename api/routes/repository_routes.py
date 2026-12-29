@@ -27,6 +27,15 @@ async def get_repository_items(db: Session = Depends(get_db), db_user=Depends(ve
 async def get_repository_item(repository_item_id: int, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
     return await RepositoryItemService.get_repository_item_by_id(db, repository_item_id, db_user.id)
 
+@repositoryRouter.get(
+    "/{repository_item_id}/app",
+    tags=["Repository Items"],
+    description="Get the configuration of a published app, without the values of its environment variables",
+    response_model_exclude_none=True
+)
+async def get_published_app(repository_item_id: int, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
+    return await RepositoryItemService.get_published_app(db, repository_item_id, db_user)
+
 
 @repositoryRouter.post(
     "/{repository_item_id}/vote_up",

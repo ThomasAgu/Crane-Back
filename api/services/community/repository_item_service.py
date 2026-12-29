@@ -1,4 +1,8 @@
 ''' Service layer for managing repository items. '''
+import json
+
+import api.db.crud.alert_crud as alertCrud
+import api.db.crud.app_crud as appCrud
 import api.db.crud.repository_item as repositoryItemCrud
 import api.db.crud.vote_crud as voteCrud
 import api.db.crud.favourite_crud as favouriteCrud
@@ -9,6 +13,16 @@ import api.db.models as models
 from fastapi import HTTPException
 
 from api.services.apps.app_deployment import copy as copy_app_service
+from api.services.permissions.auth_service import is_moderator
+
+HIDDEN_VALUE = "••••••"
+PUBLIC_APP_FIELDS = (
+    "id", "name", "user_id", "min_scale", "current_scale", "max_scale", "force_stop",
+    "is_template", "is_uploaded", "created_at", "updated_at",
+)
+PUBLIC_SERVICE_FIELDS = (
+    "name", "image", "command", "ports", "volumes", "networks", "restart_policy",
+)
 
 
 async def get_repository_items(db, user_id: int):
@@ -20,6 +34,33 @@ async def get_repository_item_by_id(db, repository_item_id: int, user_id: int):
     ''' Get repository item by ID '''
     repository_item = repositoryItemCrud.get_by_id_with_stats(db, repository_item_id, user_id)
     return repository_item
+
+def _hide_values(environment):
+    ''' Keep the variable names, whose values can be secrets '''
+    return {name: HIDDEN_VALUE for name in environment or {}}
+
+async def get_published_app(db, repository_item_id: int, db_user):
+    ''' Get the configuration of a published app without its secrets '''
+    item = repositoryItemCrud.get_by_id(db, repository_item_id)
+    app = appCrud.get_by_id(db, item.app_id) if item else None
+    can_see = app and (
+        item.state == "approved" or item.user_id == db_user.id or await is_moderator(db, db_user)
+    )
+    if not can_see:
+        raise HTTPException(status_code=404, detail="Repository item not found")
+
+    return {
+        **{field: getattr(app, field) for field in PUBLIC_APP_FIELDS},
+        "environment": _hide_values(json.loads(app.environment or "{}")),
+        "services": [
+            {
+                **{field: service.get(field) for field in PUBLIC_SERVICE_FIELDS},
+                "environment": _hide_values(service.get("environment")),
+            }
+            for service in json.loads(app.services or "[]")
+        ],
+        "alerts": alertCrud.get_by_app_id(db, app.id),
+    }
 
 async def get_repository_item_by_app_approved(db, app_id: int, user_id: int):
     ''' Get repository item by app ID and approved state '''

@@ -108,9 +108,14 @@ def get_owned_app(app_id: int, db_user=Depends(verify_jwt), db: Session = Depend
     return app
 
 
-async def verify_moderator(db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    ''' Verify that the user has the permission that shows the moderation tools '''
+async def is_moderator(db: Session, db_user):
+    ''' Whether the user has the permission that shows the moderation tools '''
     roles = get_active_user_roles(db, db_user)
-    if not await verify_permissions(roles, "/api/v1/repositorymoderator", "GET"):
+    return await verify_permissions(roles, "/api/v1/repositorymoderator", "GET")
+
+
+async def verify_moderator(db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
+    ''' Verify that the user can moderate the repository '''
+    if not await is_moderator(db, db_user):
         raise HTTPException(status_code=403, detail="Forbidden")
     return db_user
