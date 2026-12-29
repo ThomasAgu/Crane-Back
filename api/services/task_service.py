@@ -1,5 +1,5 @@
 ''' Service layer for Task operations '''
-from api import db
+from fastapi import HTTPException
 import api.db.crud.task_crud as taskCrud
 import api.db.crud.task_group_crud as taskGroupCrud
 
@@ -7,9 +7,12 @@ async def get_tasks_created_by_user(db, user_id: int):
     ''' Get tasks created by user id'''
     return taskCrud.get_tasks_by_user_id(db, user_id)
 
-async def get_task_by_id(task_id: int):
+async def get_task_by_id(db, task_id: int):
     ''' Get a task by ID '''
-    return taskCrud.get_by_id(db.Session(), task_id)
+    task = taskCrud.get_by_id(db, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
 
 async def create_task(db, task, user_id: int):
     ''' Create a new task '''

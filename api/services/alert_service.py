@@ -289,6 +289,9 @@ async def update(db, app_id, alert, alert_id):
 
 async def delete(db, app_id, alert_id):
     ''' Delete an existing alert from an app'''
+    custom_alert = AlertCrud.get_by_id(db, alert_id)
+    if not custom_alert or custom_alert.app_id != app_id:
+        raise HTTPException(status_code=404, detail="Alert not found")
     AppPolicyCrud.delete(db, app_id, alert_id)
     result = AlertCrud.delete(db, alert_id)
     # Sync all custom alerts to Prometheus rules file

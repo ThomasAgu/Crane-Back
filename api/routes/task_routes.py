@@ -28,7 +28,7 @@ async def get_tasks(db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
   dependencies=[Depends(verify_jwt)]
 )
 async def get_task(task_id: int, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-  return await TaskService.get_task_by_id(db, task_id, db_user.id)
+  return await TaskService.get_task_by_id(db, task_id)
 
 @taskRouter.post(
   "/",

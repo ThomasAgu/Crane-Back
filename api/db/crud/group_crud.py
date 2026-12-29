@@ -59,6 +59,7 @@ def create(db: Session, group: schemas.GroupCreate, created_by: int):
             )
             create_notification(db, notification_data)
 
+    db.refresh(db_group)
     return db_group
 
 def delete(db: Session, group_id: int):

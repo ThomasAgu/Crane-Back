@@ -471,7 +471,6 @@ async def create(db: Session, app: App, user_id: int):
             raise RuntimeError("Startup check failed: " + " ".join(startup_errors))
         proxy_route = await get_router_dir(app.name, docker)
         db_app.hosts = compose['hosts']
-        db_app.services = json.loads(db_app.services)
 
         # Actualizar estado exitoso en la DB
         AppCrud.update(db, db_app)
@@ -746,10 +745,7 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
     AppCrud.update(db, db_app)
 
     if will_be_deployed and "alerts" in app.model_fields_set:
-        from api.services.prometheus_sync_service import (
-            sync_alerts_to_prometheus,
-            trigger_prometheus_reload,
-        )
+        from api.services.prometheus_sync_service import sync_alerts_to_prometheus
         await sync_alerts_to_prometheus(db)
         trigger_prometheus_reload()
 
