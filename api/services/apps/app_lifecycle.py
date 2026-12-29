@@ -1,0 +1,98 @@
+''' Operations on apps that are already deployed. '''
+import asyncio
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+from starlette import status
+
+import api.db.crud.app_crud as AppCrud
+from api.services.alerts.prometheus_sync_service import trigger_prometheus_reload
+from api.services.apps.app_queries import get_app_with_docker, get_apps_with_docker
+from api.services.apps.app_runtime import get_router_dir
+from api.services.apps.generator_service import (
+    docker_compose_remove,
+    prometheus_scrape_generator,
+    prometheus_scrape_remove,
+)
+from api.services.apps.startup_check import check_app_startup
+
+
+async def start(db: Session, app_id: str, user_id: int = None):
+    ''' Start docker compose for app '''
+    app = await get_app_with_docker(db, app_id, user_id)
+    app.docker.compose.build()
+    app.docker.compose.up(detach=True)
+    startup_errors = await asyncio.to_thread(
+        check_app_startup,
+        app.docker,
+        app,
+    )
+    if startup_errors:
+        raise RuntimeError("Startup check failed: " + " ".join(startup_errors))
+
+    proxy_route = await get_router_dir(app.name, app.docker)
+    if not proxy_route.ip:
+        raise RuntimeError(
+            f"Could not find a running Prometheus-network proxy for app {app.id}"
+        )
+    prometheus_scrape_generator(app.name, proxy_route.ip)
+    trigger_prometheus_reload()
+    docker_compose_remove(app.name)
+    return {"message": f"App {app.name} started"}
+
+
+async def scale(db: Session, app_id: str, count: int, user_id: int = None):
+    ''' Scale app services '''
+    app = await get_app_with_docker(db, app_id, user_id)
+    scales = {service.name: count for service in app.services}
+    app.docker.compose.up(detach=True, scales=scales)
+    return {"message": f"App {app.name} scaled"}
+
+
+async def restart(db: Session, app_id: str, user_id: int):
+    ''' Restart app services '''
+    app = await get_app_with_docker(db, app_id, user_id)
+    app.docker.compose.restart()
+    return {"message": f"App {app.name} restarted"}
+
+
+async def stop(db: Session, app_id: str, user_id: int):
+    ''' Stop app services '''
+    app = await get_app_with_docker(db, app_id, user_id)
+    app.docker.compose.stop()
+    docker_compose_remove(app.name)
+    return {"message": f"App {app.name} stopped"}
+
+
+async def delete(db: Session, app_id: int, user_id: int):
+    """Delete app on db and docker compose."""
+    try:
+        app = await get_app_with_docker(db, app_id, user_id)
+        deleted_app = AppCrud.delete_physical(db, app.id, user_id)
+
+        app.docker.compose.down()
+        docker_compose_remove(app.name)
+        prometheus_scrape_remove(app.name)
+        trigger_prometheus_reload()
+
+        return {"message": f"App {deleted_app.name} deleted"}
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+
+async def refresh_apps_scrapes(db: Session):
+    ''' Refresh apps prometheus scrapes '''
+    apps = await get_apps_with_docker(db)
+    for app in apps:
+        app_name = f"{app.name}-{app.id}"
+        prometheus_scrape_generator(app_name, app.ip)
+
+    trigger_prometheus_reload()
+    return {"message": "Apps refreshed"}

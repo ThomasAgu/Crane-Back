@@ -8,7 +8,7 @@ import api.db.crud.app_log_message_crud as appLogMessageCrud
 import api.db.models as models
 from fastapi import HTTPException
 
-from api.services.apps.crane_service import copy as copy_app_service
+from api.services.apps.app_deployment import copy as copy_app_service
 
 
 async def get_repository_items(db, user_id: int):

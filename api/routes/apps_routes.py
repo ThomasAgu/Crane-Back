@@ -10,7 +10,9 @@ from starlette import status
 from api.schemas.app import App
 from api.db.database import SessionLocal, get_db
 from api.routes.auth_routes import get_owned_app, verify_jwt, verify_jwt_for_stream
-import api.services.apps.crane_service as CraneService
+import api.services.apps.app_deployment as AppDeployment
+import api.services.apps.app_lifecycle as AppLifecycle
+import api.services.apps.app_queries as AppQueries
 import api.services.community.repository_item_service as RepositoryItemService
 from api.services.monitoring.sse_service import format_sse, get_new_log_lines
 
@@ -20,29 +22,29 @@ logger = logging.getLogger("api-log")
 
 @appRouter.get("/", tags=["Apps"], description="Get all user apps", response_model_exclude_none=True)
 async def get(db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    apps = await CraneService.get_apps_with_docker(db, db_user.id)
+    apps = await AppQueries.get_apps_with_docker(db, db_user.id)
     return apps
 
 
 @appRouter.post("/", tags=["Apps"], description="Create a new app and return its startup status", response_model_exclude_none=True)
 async def create(app: App, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    appExist = await CraneService.get_app_by_name_and_user_id(db, app.name, db_user.id)
+    appExist = await AppQueries.get_app_by_name_and_user_id(db, app.name, db_user.id)
     if appExist:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="App with this name already exists")
 
-    app = await CraneService.create(db, app, db_user.id)
+    app = await AppDeployment.create(db, app, db_user.id)
     return app
 
 
 @appRouter.patch("/{app_id}", tags=["Apps"], description="Update an app and return its startup status", response_model_exclude_none=True)
 async def update(app_id: str, app: App, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    app = await CraneService.update(db, app_id, app, db_user.id)
+    app = await AppDeployment.update(db, app_id, app, db_user.id)
     return app
 
 
 @appRouter.get("/{app_id}", tags=["Apps"], description="Get an app", response_model_exclude_none=True)
 async def get_app(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    app = await CraneService.get_app_by_id(db, app_id, db_user.id)
+    app = await AppQueries.get_app_by_id(db, app_id, db_user.id)
     return app
 
 
@@ -53,19 +55,19 @@ async def delete(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends
     if appInRepo:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="App is in a repository item, cannot be deleted")
 
-    app = await CraneService.delete(db, app_id, db_user.id)
+    app = await AppLifecycle.delete(db, app_id, db_user.id)
     return app
 
 
 @appRouter.post("/{app_id}/start", tags=["Apps"], description="Start services of the app")
 async def start(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    app = await CraneService.start(db, app_id, db_user.id)
+    app = await AppLifecycle.start(db, app_id, db_user.id)
     return app
 
 
 @appRouter.post("/{app_id}/stop", tags=["Apps"], description="Stop services of the app")
 async def stop(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    app = await CraneService.stop(db, app_id, db_user.id)
+    app = await AppLifecycle.stop(db, app_id, db_user.id)
     return app
 
 
@@ -75,7 +77,7 @@ async def scale(app=Depends(get_owned_app), db: Session = Depends(get_db)):
     if app.max_scale is not None and count > app.max_scale:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="App is already at its maximum scale")
 
-    result = await CraneService.scale(db, app.id, count, app.user_id)
+    result = await AppLifecycle.scale(db, app.id, count, app.user_id)
     app.current_scale = count
     db.commit()
     return result
@@ -83,13 +85,13 @@ async def scale(app=Depends(get_owned_app), db: Session = Depends(get_db)):
 
 @appRouter.post("/{app_id}/restart", tags=["Apps"], description="Restart services of the app")
 async def restart(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    app = await CraneService.restart(db, app_id, db_user.id)
+    app = await AppLifecycle.restart(db, app_id, db_user.id)
     return app
 
 
 @appRouter.post("/{app_id}/logs", tags=["Apps"], description="Get logs for app")
 async def logs(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    app_logs = await CraneService.logs(db, app_id, db_user.id)
+    app_logs = await AppQueries.logs(db, app_id, db_user.id)
     return app_logs
 
 
@@ -106,7 +108,7 @@ async def stream_logs(
         while not await request.is_disconnected():
             try:
                 with SessionLocal() as stream_db:
-                    snapshot = await CraneService.logs(
+                    snapshot = await AppQueries.logs(
                         stream_db,
                         app_id,
                         user_id,
@@ -160,7 +162,7 @@ async def stream_logs(
 
 @appRouter.post("/{app_id}/stats", tags=["Apps"], description="Get stats for app")
 async def stats(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    app_stats = await CraneService.stats(db, app_id, db_user.id)
+    app_stats = await AppQueries.stats(db, app_id, db_user.id)
     return app_stats
 
 
@@ -176,7 +178,7 @@ async def stream_stats(
         while not await request.is_disconnected():
             try:
                 with SessionLocal() as stream_db:
-                    app_stats = await CraneService.stats(
+                    app_stats = await AppQueries.stats(
                         stream_db, app_id, user_id
                     )
                 yield format_sse(
@@ -223,5 +225,5 @@ async def stream_stats(
 
 @appRouter.post("/refresh", tags=["Apps"], description="Refresh apps scrapes on prometheus yaml and database", dependencies=[Depends(verify_jwt)])
 async def refresh(db: Session = Depends(get_db)):
-    apps = await CraneService.refresh_apps_scrapes(db)
+    apps = await AppLifecycle.refresh_apps_scrapes(db)
     return apps

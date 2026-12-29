@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from api.db import models
 from api.schemas.app import App
-from api.services.apps import crane_service
+from api.services.apps import app_deployment, app_lifecycle, app_queries, app_runtime, startup_check
 ALERT = {
     "alert": "Caida", "expr": "up == 0", "for_time": "1m",
     "severity": "critical", "summary": "s", "description": "d",
@@ -66,10 +66,11 @@ def docker(monkeypatch):
         client.projects.append(name)
         return client
 
-    monkeypatch.setattr(crane_service, "get_docker_client", get_client)
-    monkeypatch.setattr(crane_service, "STARTUP_CHECK_TIMEOUT_SECONDS", 0)
+    for module in (app_deployment, app_queries):
+        monkeypatch.setattr(module, "get_docker_client", get_client)
+    monkeypatch.setattr(startup_check, "STARTUP_CHECK_TIMEOUT_SECONDS", 0)
     monkeypatch.setattr(
-        crane_service, "docker", SimpleNamespace(container=Mock(list=Mock(return_value=[])))
+        app_runtime, "docker", SimpleNamespace(container=Mock(list=Mock(return_value=[])))
     )
     return client
 
@@ -100,7 +101,7 @@ class TestStartupCheck:
     def check(self, docker, containers, **service):
         docker.compose.ps.return_value = containers
         app = app_data(services=[{"name": "web", "image": "nginx", **service}])
-        return " ".join(crane_service._check_app_startup(docker, app))
+        return " ".join(startup_check.check_app_startup(docker, app))
 
     def test_healthy_app_with_everything_configured(self, docker):
         healthy = web(
@@ -152,10 +153,10 @@ class TestStartupCheck:
 
     def test_waits_until_the_containers_are_ready(self, docker, monkeypatch):
         sleep = Mock()
-        monkeypatch.setattr(crane_service, "STARTUP_CHECK_TIMEOUT_SECONDS", 30)
-        monkeypatch.setattr(crane_service.time, "sleep", sleep)
+        monkeypatch.setattr(startup_check, "STARTUP_CHECK_TIMEOUT_SECONDS", 30)
+        monkeypatch.setattr(startup_check.time, "sleep", sleep)
         docker.compose.ps.side_effect = [[], [web(status="created"), proxy()], [web(), proxy()]]
-        assert crane_service._check_app_startup(docker, app_data()) == []
+        assert startup_check.check_app_startup(docker, app_data()) == []
         assert sleep.call_count == 2
 
     def test_containers_without_labels_are_matched_by_name(self, docker):
@@ -180,7 +181,7 @@ class TestValidation:
     ])
     def test_invalid_apps_never_reach_docker(self, db, user, docker, values, message):
         with pytest.raises(HTTPException) as error:
-            run(crane_service.create(db, app_data(**values), user.id))
+            run(app_deployment.create(db, app_data(**values), user.id))
         assert error.value.status_code == 422
         assert message in error.value.detail
         assert db.query(models.App).count() == 0
@@ -189,7 +190,7 @@ class TestValidation:
 
 class TestCreate:
     def test_deploys_the_app(self, db, user, docker, isolated_files):
-        app = run(crane_service.create(db, app_data(alerts=[ALERT]), user.id))
+        app = run(app_deployment.create(db, app_data(alerts=[ALERT]), user.id))
         name = f"demo-{app.id}"
         docker.compose.build.assert_called_once_with()
         docker.compose.up.assert_called_once_with(detach=True)
@@ -204,11 +205,11 @@ class TestCreate:
 
     def test_starts_the_requested_replicas(self, db, user, docker):
         docker.compose.ps.return_value = [web(), web(), proxy()]
-        run(crane_service.create(db, app_data(current_scale=2, max_scale=2), user.id))
+        run(app_deployment.create(db, app_data(current_scale=2, max_scale=2), user.id))
         docker.compose.up.assert_called_with(detach=True, scales={"web": 2})
 
     def test_templates_are_saved_without_deploying(self, db, user, docker):
-        app = run(crane_service.create(db, app_data(is_template=True, alerts=[ALERT]), user.id))
+        app = run(app_deployment.create(db, app_data(is_template=True, alerts=[ALERT]), user.id))
         assert app.is_template
         assert db.query(models.CustomAlert).count() == 1
         docker.compose.up.assert_not_called()
@@ -216,7 +217,7 @@ class TestCreate:
     def test_template_with_an_invalid_alert_is_not_saved(self, db, user, docker):
         invalid = {**ALERT, "firing_action": "no_existe"}
         with pytest.raises(HTTPException):
-            run(crane_service.create(db, app_data(is_template=True, alerts=[invalid]), user.id))
+            run(app_deployment.create(db, app_data(is_template=True, alerts=[invalid]), user.id))
         assert db.query(models.App).count() == 0
 
     @pytest.mark.parametrize("step,containers_removed", [
@@ -230,7 +231,7 @@ class TestCreate:
         else:
             getattr(docker.compose, step).side_effect = RuntimeError(f"falló {step}")
         with pytest.raises(HTTPException) as error:
-            run(crane_service.create(db, app_data(), user.id))
+            run(app_deployment.create(db, app_data(), user.id))
         assert error.value.status_code == 422
         expected = "is exited" if step == "check" else f"falló {step}"
         assert expected in error.value.detail
@@ -247,20 +248,20 @@ class TestCreate:
         docker.compose.up.side_effect = RuntimeError("puerto ocupado")
         docker.compose.down.side_effect = RuntimeError("sin docker")
         with pytest.raises(HTTPException) as error:
-            run(crane_service.create(db, app_data(), user.id))
+            run(app_deployment.create(db, app_data(), user.id))
         assert "puerto ocupado" in error.value.detail
 
 
 class TestUpdate:
     @pytest.fixture
     def app(self, db, user, docker):
-        app = run(crane_service.create(db, app_data(alerts=[ALERT]), user.id))
+        app = run(app_deployment.create(db, app_data(alerts=[ALERT]), user.id))
         docker.compose.reset_mock()
         docker.projects.clear()
         return app
 
     def update(self, db, app, user, data):
-        return run(crane_service.update(db, str(app.id), data, user.id))
+        return run(app_deployment.update(db, str(app.id), data, user.id))
 
     def test_redeploys_with_the_new_configuration(self, db, user, app, docker):
         services = [{"name": "web", "image": "nginx:2"}]
@@ -339,80 +340,80 @@ class TestOperations:
         return make_app(user, services=[{"name": "web", "image": "nginx"}])
 
     def test_start(self, db, user, app, docker, isolated_files):
-        run(crane_service.start(db, app.id, user.id))
+        run(app_lifecycle.start(db, app.id, user.id))
         docker.compose.up.assert_called_once_with(detach=True)
         assert set(scraped_jobs(isolated_files)) == {f"demo-{app.id}"}
 
     def test_start_failures(self, db, user, app, docker):
         docker.ps.return_value = []
         with pytest.raises(RuntimeError, match="proxy"):
-            run(crane_service.start(db, app.id, user.id))
+            run(app_lifecycle.start(db, app.id, user.id))
         docker.compose.ps.return_value = [web(status="exited"), proxy()]
         with pytest.raises(RuntimeError, match="is exited"):
-            run(crane_service.start(db, app.id, user.id))
+            run(app_lifecycle.start(db, app.id, user.id))
 
     def test_scale_restart_and_stop(self, db, user, app, docker):
-        run(crane_service.scale(db, app.id, 3, user.id))
+        run(app_lifecycle.scale(db, app.id, 3, user.id))
         docker.compose.up.assert_called_once_with(detach=True, scales={"web": 3})
-        run(crane_service.restart(db, app.id, user.id))
+        run(app_lifecycle.restart(db, app.id, user.id))
         docker.compose.restart.assert_called_once_with()
-        run(crane_service.stop(db, app.id, user.id))
+        run(app_lifecycle.stop(db, app.id, user.id))
         docker.compose.stop.assert_called_once_with()
 
     def test_delete(self, db, user, app, docker):
-        assert run(crane_service.delete(db, app.id, user.id)) == {"message": "App demo deleted"}
+        assert run(app_lifecycle.delete(db, app.id, user.id)) == {"message": "App demo deleted"}
         docker.compose.down.assert_called_once_with()
         assert db.query(models.App).count() == 0
 
     def test_delete_failures(self, db, user, app, docker, make_user):
         with pytest.raises(HTTPException) as error:
-            run(crane_service.delete(db, app.id, make_user("otro").id))
+            run(app_lifecycle.delete(db, app.id, make_user("otro").id))
         assert error.value.status_code == 404
         docker.compose.down.side_effect = RuntimeError("sin docker")
         with pytest.raises(HTTPException) as error:
-            run(crane_service.delete(db, app.id, user.id))
+            run(app_lifecycle.delete(db, app.id, user.id))
         assert error.value.status_code == 500
 
     def test_copy(self, db, app, make_user, docker):
         db.add(models.CustomAlert(app_id=app.id, **ALERT))
         db.commit()
         other = make_user("otro")
-        copied = run(crane_service.copy(db, app.id, other.id))
+        copied = run(app_deployment.copy(db, app.id, other.id))
         assert (copied.name, copied.user_id) == ("demo-copia", other.id)
         assert db.query(models.CustomAlert).filter_by(app_id=copied.id).count() == 1
         with pytest.raises(HTTPException):
-            run(crane_service.copy(db, 999, other.id))
+            run(app_deployment.copy(db, 999, other.id))
 
     def test_logs(self, db, user, app, docker):
         own = SimpleNamespace(name=f"demo-{app.id}-web-1", logs=Mock(return_value="a\nb"))
         other = SimpleNamespace(name="otra-9-web-1", logs=Mock())
-        crane_service.docker.container.list.return_value = [own, other]
-        assert run(crane_service.logs(db, app.id, user.id)) == "a\nb"
-        assert run(crane_service.logs(db, app.id, user.id, since=5)) == f"{own.name} a\n{own.name} b"
+        app_runtime.docker.container.list.return_value = [own, other]
+        assert run(app_queries.logs(db, app.id, user.id)) == "a\nb"
+        assert run(app_queries.logs(db, app.id, user.id, since=5)) == f"{own.name} a\n{own.name} b"
         other.logs.assert_not_called()
-        crane_service.docker.container.list.side_effect = RuntimeError("sin docker")
+        app_runtime.docker.container.list.side_effect = RuntimeError("sin docker")
         with pytest.raises(HTTPException) as error:
-            run(crane_service.logs(db, app.id, user.id))
+            run(app_queries.logs(db, app.id, user.id))
         assert error.value.status_code == 503
 
     def test_stats_only_include_the_app(self, db, user, app, docker):
         own = SimpleNamespace(container_name=f"demo-{app.id}-web-1")
         docker.stats.return_value = [own, SimpleNamespace(container_name="otra-9-web-1")]
-        assert run(crane_service.stats(db, app.id, user.id)) == [own]
+        assert run(app_queries.stats(db, app.id, user.id)) == [own]
 
     def test_list_includes_runtime_links(self, db, user, app, docker):
         name = f"demo-{app.id}"
         docker.ps.return_value = [proxy(name=f"{name}-traefik-proxy-1")]
-        crane_service.docker.container.list.return_value = [
+        app_runtime.docker.container.list.return_value = [
             proxy(name=f"{name}-traefik-proxy-1"),
             container(f"{name}-web-1", "web", ports={"80/tcp": [{"HostPort": "8080"}], "81/tcp": None}),
         ]
-        [listed] = run(crane_service.get_apps_with_docker(db, user.id))
+        [listed] = run(app_queries.get_apps_with_docker(db, user.id))
         assert (listed.status, listed.ip) == ("Running", "172.20.0.5")
         assert {link["url"] for link in listed.host_links} == {
             "http://localhost:8080/", "http://localhost:50080/", "http://localhost:50081/dashboard/",
         }
-        detail = run(crane_service.get_app_by_id(db, app.id, user.id))
+        detail = run(app_queries.get_app_by_id(db, app.id, user.id))
         assert detail.traefik["url"] == "http://localhost:50080/"
 
     def test_proxy_states(self, docker):
@@ -423,16 +424,16 @@ class TestOperations:
             ([proxy()], "Running"),
         ):
             docker.ps.return_value = containers
-            assert run(crane_service.get_router_dir("demo-1", docker)).status == status
+            assert run(app_runtime.get_router_dir("demo-1", docker)).status == status
 
     def test_refresh_scrapes(self, db, app, docker, isolated_files):
         docker.ps.return_value = [proxy(name=f"demo-{app.id}-traefik-proxy-1")]
-        run(crane_service.refresh_apps_scrapes(db))
+        run(app_lifecycle.refresh_apps_scrapes(db))
         assert scraped_jobs(isolated_files) == {f"demo-{app.id}": ["172.20.0.5:8080"]}
 
     def test_find_by_name(self, db, user, app):
-        assert run(crane_service.get_app_by_name_and_user_id(db, "demo", user.id)).id == app.id
-        assert run(crane_service.get_app_by_name_and_user_id(db, "otra", user.id)) is None
+        assert run(app_queries.get_app_by_name_and_user_id(db, "demo", user.id)).id == app.id
+        assert run(app_queries.get_app_by_name_and_user_id(db, "otra", user.id)) is None
 
 
 class TestHttp:

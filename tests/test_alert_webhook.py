@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from api.services.alerts import alert_service
+from api.services.alerts import alert_actions, alert_webhook
 class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
     async def test_global_alert_override_skips_global_history_and_actions(self):
         notification = {
@@ -23,31 +23,31 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(
-                alert_service,
+                alert_webhook,
                 "get_opa_raw_data",
                 return_value={"result": {}},
             ),
             patch.object(
-                alert_service,
+                alert_webhook,
                 "get_app_context",
                 new=AsyncMock(return_value=(2, SimpleNamespace(id=2))),
             ),
             patch.object(
-                alert_service,
+                alert_webhook,
                 "_is_global_alert_overridden",
                 return_value=True,
             ),
             patch.object(
-                alert_service.AlertHistoryCrud,
+                alert_webhook.AlertHistoryCrud,
                 "record_alert_state",
             ) as record_state,
             patch.object(
-                alert_service,
+                alert_webhook,
                 "_execute_alert_action",
                 new=AsyncMock(),
             ) as execute_action,
         ):
-            await alert_service.manage_alert(object(), notification)
+            await alert_webhook.manage_alert(object(), notification)
 
         record_state.assert_not_called()
         execute_action.assert_not_awaited()
@@ -72,36 +72,36 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(
-                alert_service,
+                alert_webhook,
                 "get_opa_raw_data",
                 return_value={"result": {}},
             ),
             patch.object(
-                alert_service,
+                alert_webhook,
                 "get_app_context",
                 new=AsyncMock(return_value=(2, SimpleNamespace(id=2))),
             ),
             patch.object(
-                alert_service,
+                alert_webhook,
                 "_is_global_alert_overridden",
             ) as is_overridden,
             patch.object(
-                alert_service,
+                alert_webhook,
                 "_resolve_alert_action",
                 return_value=(SimpleNamespace(id=4), "do_nothing"),
             ),
             patch.object(
-                alert_service.AlertHistoryCrud,
+                alert_webhook.AlertHistoryCrud,
                 "has_active_alert_instances",
                 return_value=False,
             ),
             patch.object(
-                alert_service.AlertHistoryCrud,
+                alert_webhook.AlertHistoryCrud,
                 "record_alert_state",
                 return_value=(None, False),
             ) as record_state,
         ):
-            await alert_service.manage_alert(object(), notification)
+            await alert_webhook.manage_alert(object(), notification)
 
         is_overridden.assert_not_called()
         record_state.assert_called_once()
@@ -110,8 +110,8 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
         db = object()
         app = SimpleNamespace(id=1, force_stop=False)
 
-        with patch.object(alert_service, "start", new=AsyncMock()) as start:
-            await alert_service.start_app(db, app)
+        with patch.object(alert_actions, "start", new=AsyncMock()) as start:
+            await alert_actions.start_app(db, app)
 
         start.assert_awaited_once_with(db, app.id)
 
@@ -119,8 +119,8 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
         db = object()
         app = SimpleNamespace(id=1, force_stop=True)
 
-        with patch.object(alert_service, "start", new=AsyncMock()) as start:
-            await alert_service.start_app(db, app)
+        with patch.object(alert_actions, "start", new=AsyncMock()) as start:
+            await alert_actions.start_app(db, app)
 
         start.assert_not_awaited()
 
@@ -146,35 +146,36 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
             ],
         }
 
+        start_action = AsyncMock()
         with (
             patch.object(
-                alert_service,
+                alert_webhook,
                 "get_opa_raw_data",
                 return_value={"result": {}},
             ),
             patch.object(
-                alert_service,
+                alert_webhook,
                 "get_app_context",
                 new=AsyncMock(return_value=(1, app)),
             ),
             patch.object(
-                alert_service,
+                alert_webhook,
                 "_resolve_alert_action",
                 return_value=(custom_alert, "start_app"),
             ),
             patch.object(
-                alert_service.AlertHistoryCrud,
+                alert_webhook.AlertHistoryCrud,
                 "has_active_alert_instances",
                 return_value=True,
             ),
             patch.object(
-                alert_service.AlertHistoryCrud,
+                alert_webhook.AlertHistoryCrud,
                 "record_alert_state",
                 return_value=(None, False),
             ),
-            patch.object(alert_service, "start_app", new=AsyncMock()) as start_action,
+            patch.dict(alert_actions.ACTIONS, start_app=start_action),
         ):
-            await alert_service.manage_alert(db, notification)
+            await alert_webhook.manage_alert(db, notification)
 
         start_action.assert_awaited_once_with(db, app)
 
