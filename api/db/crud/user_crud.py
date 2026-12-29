@@ -1,8 +1,8 @@
 ''' This module contains the CRUD operations for the User model. '''
 from passlib.hash import pbkdf2_sha256
 from sqlalchemy.orm import Session
-from api.config.constants import SECRET_KEY
 from api.db import models, schemas
+from api.db.crud import role_crud
 
 
 def get_all(db: Session, skip: int = 0, limit: int = 100):
@@ -22,7 +22,7 @@ def get_by_email(db: Session, email: str):
 
 def register(db: Session, user: schemas.UserCreate):
     ''' Register a new user '''
-    hashed_password = pbkdf2_sha256.hash(user.password, salt=SECRET_KEY)
+    hashed_password = pbkdf2_sha256.hash(user.password)
     
     db_user = models.User(
         email=user.email,
@@ -42,6 +42,14 @@ def register(db: Session, user: schemas.UserCreate):
     db.commit()
     db.refresh(db_user)
     return db_user
+
+def ensure_admin(db: Session, email: str, password: str):
+    ''' Create the initial administrator if the email is not registered '''
+    if get_by_email(db, email):
+        return
+    user = register(db, schemas.UserCreate(
+        email=email.strip(), password=password, full_name="Administrador"))
+    role_crud.create_for_user(db, user.id, role_crud.get_by_name(db, "ADMIN").id)
 
 def disable_user(db: Session, user_id: int):
     ''' Disable a user by ID '''

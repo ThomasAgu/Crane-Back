@@ -1,4 +1,5 @@
 ''' Auth routes '''
+from datetime import datetime, timedelta, timezone
 import jwt
 import httpx
 from fastapi import Depends, APIRouter, HTTPException, Header, Request
@@ -14,6 +15,23 @@ http_client = httpx.AsyncClient()
 authRouter = APIRouter()
 
 
+def create_token_response(db: Session, db_user):
+    ''' Create the authentication response with an expiring JWT '''
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=JWT_EXPIRATION_TIME_MINUTES)
+    payload = {
+        "user_id": db_user.id,
+        "email": db_user.email,
+        "roles": [role.name for role in get_roles_by_user(db, db_user)],
+        "exp": expires_at,
+    }
+    return {
+        "access_token": jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM),
+        "token_type": "bearer",
+        "expires_in": JWT_EXPIRATION_TIME_MINUTES,
+        "expiration_time": expires_at.isoformat(),
+    }
+
+
 @authRouter.post("/login", tags=["Auth"], description="Login to get an authentication token")
 def login(user: schemas.UserLogin, db: Session = Depends(get_db)):
     ''' Login to get an authentication token '''
@@ -25,18 +43,7 @@ def login(user: schemas.UserLogin, db: Session = Depends(get_db)):
     if not db_user.is_active:
         raise HTTPException(status_code=403, detail="User is disabled")
 
-    # Get user roles
-    roles = get_roles_by_user(db, db_user)
-    user_roles = {db_user.email: [role.name for role in roles]}
-
-    # Generate JWT
-    payload = {"user_id": db_user.id, "email": db_user.email,
-               "roles": user_roles.get(db_user.email)}
-
-    # Create JWT token
-    access_token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
-
-    return {"access_token":  access_token, "token_type": "bearer", "expires_in": JWT_EXPIRATION_TIME_MINUTES}
+    return create_token_response(db, db_user)
 
 
 @authRouter.post("/register", tags=["Auth"], description="Register a new user")
@@ -48,29 +55,17 @@ def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Email already registered")
     db_user = UserRepository.register(db=db, user=user)
 
-    roles = get_roles_by_user(db, db_user)
-    user_roles = {db_user.email: [role.name for role in roles]}
-    payload = {
-        "user_id": db_user.id,
-        "email": db_user.email,
-        "roles": user_roles.get(db_user.email)
-    }
-    access_token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
-
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "expires_in": JWT_EXPIRATION_TIME_MINUTES
-    }
+    return create_token_response(db, db_user)
 
 
 def decode_token(token: str, jwt_secret: str, jwt_algorithm: str):
     ''' Decode JWT token '''
     try:
         token = token.split(" ")[1]
-        payload = jwt.decode(token, jwt_secret, algorithms=[jwt_algorithm])
+        payload = jwt.decode(
+            token, jwt_secret, algorithms=[jwt_algorithm], options={"require": ["exp"]})
         return payload
-    except jwt.exceptions.InvalidTokenError as exc:
+    except (IndexError, jwt.exceptions.InvalidTokenError) as exc:
         raise HTTPException(status_code=401, detail="Invalid token") from exc
     
 @authRouter.post("/google", tags=["Auth"], description="Login using Google Access Token")
@@ -87,8 +82,7 @@ async def google_login(payload: schemas.UserLoginGoogle, db: Session = Depends(g
         raise HTTPException(status_code=401, detail="Could not validate Google token") from exc
 
     token_audience = google_data.get("aud") or google_data.get("azp")
-    print ("Google token audience:", GOOGLE_CLIENT_ID, "Token audience from Google:", token_audience)
-    if token_audience != GOOGLE_CLIENT_ID:
+    if not GOOGLE_CLIENT_ID or token_audience != GOOGLE_CLIENT_ID:
         raise HTTPException(status_code=401, detail="Token target audience mismatch")
 
     email = google_data.get("email")
@@ -112,22 +106,7 @@ async def google_login(payload: schemas.UserLoginGoogle, db: Session = Depends(g
     if not db_user.is_active:
         raise HTTPException(status_code=403, detail="User is disabled")
 
-    roles = get_roles_by_user(db, db_user)
-    user_roles = {db_user.email: [role.name for role in roles]}
-
-    jwt_payload = {
-        "user_id": db_user.id, 
-        "email": db_user.email,
-        "roles": user_roles.get(db_user.email)
-    }
-
-    access_token = jwt.encode(jwt_payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
-
-    return {
-        "access_token": access_token, 
-        "token_type": "bearer", 
-        "expires_in": JWT_EXPIRATION_TIME_MINUTES
-    }
+    return create_token_response(db, db_user)
 
 async def verify_jwt(request: Request, Authorization: str = Header(...), db: Session = Depends(get_db)):
     ''' Verify JWT token '''

@@ -128,4 +128,7 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
-
+# CRANE runtime data
+sql_app.db*
+api/files/temp/
+api/files/monitoring/rules/app_*.yml

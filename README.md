@@ -55,6 +55,19 @@ Para desarrollo local, se pueden iniciar primero las dependencias con
 `docker compose up -d opa prometheus alertmanager docker-metrics-exporter`
 y luego ejecutar Uvicorn en el host.
 
+### Configuración
+
+Copia `.env.example` como `.env` y completa los valores:
+
+| Variable | Uso |
+|---|---|
+| `JWT_SECRET` | Firma las sesiones. Si falta, se genera una clave temporal y las sesiones se cierran al reiniciar la API. |
+| `JWT_EXPIRATION_TIME_MINUTES` | Duración de la sesión en minutos (480 por defecto). |
+| `ADMIN_EMAIL` y `ADMIN_PASSWORD` | Crean el primer administrador al iniciar. No modifican un usuario existente. |
+| `GOOGLE_CLIENT_ID` | Habilita el inicio de sesión con Google (opcional). |
+
+La base `sql_app.db` se crea al iniciar la API y no se versiona.
+
 ### Documentación de la API
 ```http://localhost:8000/docs```
 
@@ -341,7 +354,7 @@ curl --location 'http://localhost:8000/api/v1/auth/login' \
 ```
 curl --location 'http://localhost:8000/api/v1/apps' \
 --header 'Content-Type: application/json' \
---header 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxLCJlbWFpbCI6ImZyYW5jb0BnbWFpbC5jb20iLCJyb2xlcyI6WyJBRE1JTiJdfQ.QkZ8W1uxFQ9CWIgo1YFCJaOC-2-2C7J4zrPSsZhVfBM' \
+--header 'Authorization: Bearer <token>' \
 --data '{
     "name": "prueba_demo_crane",
     "services": [

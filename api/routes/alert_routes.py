@@ -12,7 +12,7 @@ alertRouter = APIRouter()
 async def get_alerts_by_app_id(app_id: int, db: Session = Depends(get_db)):
   return await AlertService.get_alerts(db, app_id)
 
-@alertRouter.post("/{app_id}", tags=["Alert"], description="create a custom_alert for an app_id", response_model_exclude_none=True)
+@alertRouter.post("/{app_id}", tags=["Alert"], description="create a custom_alert for an app_id", response_model_exclude_none=True, dependencies=[Depends(verify_jwt)])
 async def create_alert(app_id: int, alert: CustomAlertSchema, db: Session = Depends(get_db)):
   return await AlertService.create(db, app_id, alert)
 
@@ -20,6 +20,6 @@ async def create_alert(app_id: int, alert: CustomAlertSchema, db: Session = Depe
 async def update_alert(app_id: int, alert_id: int, alert: CustomAlertSchema, db: Session = Depends(get_db)):
   return await AlertService.update(db, app_id, alert, alert_id)
 
-@alertRouter.delete("/{app_id}/alert/{alert_id}", tags=["Alert"], description="Delete a custom alert for an app and regenerate")
+@alertRouter.delete("/{app_id}/alert/{alert_id}", tags=["Alert"], description="Delete a custom alert for an app and regenerate", dependencies=[Depends(verify_jwt)])
 async def delete_alert(app_id: int, alert_id: int, db: Session = Depends(get_db)):
   return await AlertService.delete(db, app_id, alert_id)

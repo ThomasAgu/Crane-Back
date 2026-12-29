@@ -1,18 +1,35 @@
+import logging
 import os
+import secrets
 from dotenv import load_dotenv
 
 
 load_dotenv()
 
+
+def load_jwt_secret():
+    ''' Get the JWT secret, or a random one valid until the process restarts '''
+    secret = os.getenv("JWT_SECRET")
+    if secret:
+        return secret
+    logging.getLogger("uvicorn.error").warning(
+        "JWT_SECRET no está configurado: las sesiones se cerrarán al reiniciar la API."
+    )
+    return secrets.token_urlsafe(48)
+
+
 # API
 API_PREFIX = "/api"
 
 # Secret key for JWT authentication
-SECRET_KEY = os.getenv("SECRET_KEY")
-JWT_SECRET = os.getenv("JWT_SECRET") or "secret"
+JWT_SECRET = load_jwt_secret()
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM") or "HS256"
 JWT_EXPIRATION_TIME_MINUTES = int(
-    os.getenv("JWT_EXPIRATION_TIME_MINUTES") or 15)
+    os.getenv("JWT_EXPIRATION_TIME_MINUTES") or 480)
+
+# Initial administrator, created on startup if it does not exist
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
 
 # Sqlite database file path
 SQLITE_FILE = "sqlite:///./sql_app.db"

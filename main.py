@@ -22,6 +22,8 @@ from api.routes.notification_routes import notificationRouter
 from api.routes.group_routes import groupRouter
 from api.routes.task_routes import taskRouter
 from api.config.constants import (
+    ADMIN_EMAIL,
+    ADMIN_PASSWORD,
     API_PREFIX,
     OPA_ALERT_RULES_CONFIG_NAME,
     OPA_ALERT_RULES_CONFIG_FILE,
@@ -32,7 +34,7 @@ from api.services.policy_update_service import (
     update_or_create_roles_and_permissions_in_db,
 )
 from api.db.database import create_db_and_tables
-from api.db.crud import action_crud, scenario_crud
+from api.db.crud import action_crud, scenario_crud, user_crud
 from api.db.schemas import ActionCreate, ScenarioCreate
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -121,6 +123,8 @@ async def startup_event():
     db = SessionLocal()
     try:
         update_opa_policies_from_db(db)
+        if ADMIN_EMAIL and ADMIN_PASSWORD:
+            user_crud.ensure_admin(db, ADMIN_EMAIL, ADMIN_PASSWORD)
         populate_firing_actions(db)
         populate_scenarios(db)
         # Sync custom alerts from database to Prometheus on startup
