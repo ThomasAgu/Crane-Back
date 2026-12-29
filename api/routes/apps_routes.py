@@ -61,7 +61,10 @@ async def delete(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends
 
 @appRouter.post("/{app_id}/start", tags=["Apps"], description="Start services of the app")
 async def start(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
-    app = await AppLifecycle.start(db, app_id, db_user.id)
+    try:
+        app = await AppLifecycle.start(db, app_id, db_user.id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     return app
 
 

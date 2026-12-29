@@ -1,5 +1,6 @@
 ''' Creates, updates and copies apps, deploying them with Docker Compose. '''
 import asyncio
+import json
 import logging
 from datetime import datetime
 
@@ -137,19 +138,30 @@ async def create(db: Session, app: App, user_id: int):
     return db_app
 
 
+def _without_values(environment):
+    return dict.fromkeys(environment or {}, "")
+
+
 async def copy(db: Session, app_id: int, user_id: int):
-    ''' Duplicate the app row and update the user_id '''
+    ''' Duplicate an app for a user, without the environment values of another owner '''
     # Retrieve the app to be copied
     app = AppCrud.get_by_id(db, app_id)
     if not app:
         raise HTTPException(status_code=404, detail="App not found")
 
+    services = json.loads(app.services or "[]")
+    environment = json.loads(app.environment or "{}")
+    if app.user_id != user_id:
+        environment = _without_values(environment)
+        for service in services:
+            service["environment"] = _without_values(service.get("environment"))
+
     # Create a copy of the app
     app_copy = models.App(
         name=f"{app.name}-copia",
-        services=app.services,
+        services=json.dumps(services),
         hosts=app.hosts,
-        environment=app.environment,
+        environment=json.dumps(environment),
         current_scale=app.current_scale,
         min_scale=app.min_scale,
         max_scale=app.max_scale,

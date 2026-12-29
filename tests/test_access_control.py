@@ -149,6 +149,28 @@ class TestPublishedApp:
         db.expire_all()
         assert "secreto-app" in secret_app.environment and "secreto-servicio" in secret_app.services
 
+    def test_downloads_do_not_copy_the_values_of_another_owner(
+        self, db, people, published, secret_app, auth, call
+    ):
+        published.state = "approved"
+        db.commit()
+        owner, other = people
+        for user in people:
+            assert call("POST", f"/repository/{published.id}/download", auth(user)).status_code == 200
+        copies = {app.user_id: app for app in db.query(models.App).filter_by(name="demo-copia")}
+
+        copied = copies[other.id]
+        assert json.loads(copied.environment) == {"TOKEN": ""}
+        [service] = json.loads(copied.services)
+        assert service["environment"] == {"DB_PASSWORD": ""}
+        assert (service["ports"], service["startup_scripts"][0]["name"]) == (["8080:80"], "init.sh")
+        [notice] = call("GET", "/notifications/", auth(other)).json()
+        assert "DB_PASSWORD, TOKEN" in notice["description"]
+
+        assert json.loads(copies[owner.id].environment) == {"TOKEN": "secreto-app"}
+        assert "secreto-servicio" in copies[owner.id].services
+        assert call("GET", "/notifications/", auth(owner)).json() == []
+
     @pytest.mark.parametrize("state", ["pending", "rejected"])
     def test_unapproved_apps_are_only_for_their_owner_and_moderators(
         self, db, people, published, make_user, auth, call, state
