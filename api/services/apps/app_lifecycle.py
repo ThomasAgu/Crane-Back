@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from starlette import status
 
 import api.db.crud.app_crud as AppCrud
-from api.services.alerts.prometheus_sync_service import trigger_prometheus_reload
+from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
 from api.services.apps.app_queries import get_app_with_docker, get_apps_with_docker
 from api.services.apps.app_runtime import get_router_dir
 from api.services.apps.generator_service import (
@@ -78,6 +78,7 @@ async def delete(db: Session, app_id: int, user_id: int):
         app.docker.compose.down()
         docker_compose_remove(app.name)
         prometheus_scrape_remove(app.name)
+        await sync_alerts_to_prometheus(db)
         trigger_prometheus_reload()
 
         return {"message": f"App {deleted_app.name} deleted"}

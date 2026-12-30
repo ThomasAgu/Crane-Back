@@ -1,7 +1,9 @@
 ''' This module defines the database models '''
 import json
 from datetime import datetime
-from sqlalchemy import Boolean, Column, ForeignKey, Index, Integer, String, Text, DateTime, text
+from sqlalchemy import (
+    Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text, delete, func, insert, select, text,
+)
 from sqlalchemy.orm import relationship
 from sqlalchemy import event
 
@@ -109,6 +111,23 @@ class App(Base):
         back_populates="app",
         cascade="all, delete-orphan",
     )
+
+
+class LastAppId(Base):
+    ''' This class defines the highest id given to an app, in a single row '''
+    __tablename__ = "last_app_id"
+
+    id = Column(Integer, primary_key=True)
+
+
+@event.listens_for(App, "before_insert")
+def _assign_unused_app_id(mapper, connection, app):
+    ''' SQLite reuses the id of the last deleted app, and the new one would receive its alerts '''
+    used = [connection.scalar(select(func.max(model.id))) or 0 for model in (App, LastAppId)]
+    if app.id is None:
+        app.id = max(used) + 1
+    connection.execute(delete(LastAppId))
+    connection.execute(insert(LastAppId).values(id=max(app.id, *used)))
 
 
 def _json_default(value):
