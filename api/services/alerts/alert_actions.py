@@ -9,9 +9,8 @@ logger = logging.getLogger("api-log")
 
 
 async def start_app(db, app):
-    '''Start app if not force stopped'''
-    if not app.force_stop:
-        await start(db, app.id)
+    '''Start app'''
+    await start(db, app.id)
 
 
 async def stop_app(db, app):

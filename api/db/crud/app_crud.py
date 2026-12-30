@@ -90,6 +90,14 @@ def update(db: Session, app: schemas.App):
     return app
 
 
+def set_force_stop(db: Session, app_id: int, force_stop: bool):
+    ''' Record whether the user stopped the app, so global alerts do not start it again '''
+    db_app = get_by_id(db, app_id)
+    if db_app and db_app.force_stop != force_stop:
+        db_app.force_stop = force_stop
+        db.commit()
+
+
 def delete_physical(db: Session, app_id: int, user_id: int = None):
     """Delete app physically from database. Repository check should be done before calling this."""
     db_app = get_by_id(db, app_id, user_id)

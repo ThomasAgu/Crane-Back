@@ -72,6 +72,24 @@ def test_custom_alert_actions(db, app, rules, docker_actions, notify):
     docker_actions.scale.assert_not_awaited()
 
 
+def test_only_its_own_alerts_act_on_an_app_its_user_stopped(db, app, rules, docker_actions, notify):
+    app.force_stop = True
+    db.add(models.CustomAlert(
+        app_id=app.id, alert="Propia", expr="x", for_time="1m", severity="warning", summary="s",
+        description="d", firing_action="start_app",
+    ))
+    db.commit()
+    rules["Caida"] = {"firing": "start_app", "resolved": "deescalate_app"}
+    for status in ("firing", "firing", "resolved"):
+        notify(status, job=f"demo-{app.id}")
+    docker_actions.start.assert_not_awaited()
+    docker_actions.scale.assert_not_awaited()
+    assert db.query(models.AlertHistory).count() == 2
+
+    notify(name="Propia", app_id=app.id)
+    docker_actions.start.assert_awaited_once()
+
+
 def test_alerts_that_cannot_be_matched_are_ignored(db, app, rules, docker_actions, notify):
     rules["Caida"] = {"firing": "stop_app"}
     notify(job="sin-numero")
@@ -101,11 +119,9 @@ def test_actions_that_change_the_app(db, app, docker_actions, action, scales):
 
 
 def test_limits_of_the_actions(db, app, docker_actions):
-    app.force_stop, app.max_scale = True, 1
+    app.max_scale = 1
     db.commit()
-    asyncio.run(_run("start_app", db, app))
     asyncio.run(_run("scale_app", db, app))
-    docker_actions.start.assert_not_awaited()
     docker_actions.scale.assert_not_awaited()
 
 
