@@ -107,11 +107,11 @@ class TestOpaClient:
         assert error.value.status_code == 404
 
     def test_missing_decisions_are_never_an_approval(self, server):
-        server.check_permission.return_value = {"result": False}
-        assert opa_client.check_policy("rbac", "allow", {}) == {"result": False}
-        server.check_permission.return_value = {}
+        server.check_policy_rule.return_value = {"result": False}
+        assert opa_client.check_policy("rbac.authz", "allow", {}) == {"result": False}
+        server.check_policy_rule.return_value = {}
         with pytest.raises(HTTPException):
-            opa_client.check_policy("rbac", "allow", {})
+            opa_client.check_policy("rbac.authz", "allow", {})
 
     def test_policy_files(self, server):
         assert opa_client.update_policies_file("rbac", "x.rego", force=True) is True

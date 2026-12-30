@@ -41,14 +41,15 @@ def update_or_create_opa_data(data, name):
     return True
 
 
-def check_policy(policy_name, rule_name, input_data):
+def check_policy(package, rule_name, input_data):
     """
-    Check a given policy with provided input data.
+    Check a rule of a package with provided input data. The policy is not searched by its name because
+    OPA names it after its file when it restarts.
     """
     opa_client = get_opa_client()
 
-    response = opa_client.check_permission(
-        input_data=input_data, policy_name=policy_name, rule_name=rule_name
+    response = opa_client.check_policy_rule(
+        input_data=input_data, package_path=package, rule_name=rule_name
     )
     if 'result' in response:
         return response

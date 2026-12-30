@@ -56,9 +56,11 @@ TARGET_PORT = "8080"
 # OPA constants
 OPA_RBAC_CONFIG_NAME = "rbac"
 OPA_RBAC_CONFIG_FILE = "api/files/rules/policy/rbac.rego"
+OPA_APPLIED_RBAC_FILE = "api/files/rules/applied/rbac.rego"
 OPA_ALERT_RULES_CONFIG_NAME = "alert_rules"
 OPA_ALERT_RULES_CONFIG_FILE = "api/files/rules/policy/alert.json"
 OPA_SERVER_URL = os.getenv("OPA_SERVER_URL", "http://127.0.0.1:8181").rstrip("/")
+OPA_RBAC_PACKAGE = "rbac.authz"
 OPA_RBAC_RULE_NAME = "allow"
 RULES_SERVICE_NAME = "rules"
 
