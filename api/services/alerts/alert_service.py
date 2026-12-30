@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 import api.db.crud.alert_crud as AlertCrud
 import api.db.crud.app_policy_crud as AppPolicyCrud
 from api.db.models import Action, AppPolicy, CustomAlert
-from api.services.alerts.alert_actions import ACTIONS
+import api.services.alerts.alert_actions as AlertActions
 from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
 
 
@@ -24,7 +24,7 @@ def validate_alert_actions(db: Session, alert):
         for action in db.query(Action).filter(Action.name.in_(action_names)).all()
     }
     for action_name in action_names:
-        if action_name not in configured_actions or action_name not in ACTIONS:
+        if action_name not in configured_actions or action_name not in AlertActions.ACTIONS:
             raise HTTPException(
                 status_code=422,
                 detail=f"Alert action '{action_name}' is not available",

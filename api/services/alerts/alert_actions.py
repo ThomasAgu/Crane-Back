@@ -7,6 +7,7 @@ from fastapi import HTTPException
 import api.db.crud.app_crud as AppCrud
 from api.services.alerts.alert_messages import notify_admins as send_to_admins
 from api.services.alerts.alert_messages import notify_owner as send_to_owner
+from api.services.apps import app_recovery
 from api.services.apps.app_lifecycle import add_replica, scale, start
 
 logger = logging.getLogger("api-log")
@@ -51,6 +52,21 @@ async def deescalate_app(db, app, event):
         AppCrud.set_current_scale(db, app.id, count)
 
 
+async def rollback_app(db, app, event):
+    '''Go back to the last configuration that worked, and tell the owner'''
+    await send_to_owner(db, app, event, outcome=await app_recovery.rollback(db, app.id))
+
+
+async def increase_resources(db, app, event):
+    '''Raise the CPU and memory of the services, and tell the owner'''
+    await send_to_owner(db, app, event, outcome=await app_recovery.increase_resources(db, app.id))
+
+
+async def isolate_app(db, app, event):
+    '''Take the app off the network without stopping it, and tell the owner'''
+    await send_to_owner(db, app, event, outcome=await app_recovery.isolate(db, app.id))
+
+
 async def notify_owner(db, app, event):
     '''Notify the owner of the app'''
     await send_to_owner(db, app, event)
@@ -68,7 +84,8 @@ async def do_nothing(db, app, event):
 ACTIONS = {
     action.__name__: action
     for action in (
-        start_app, restart_app, stop_app, scale_app, deescalate_app, notify_owner, notify_admins, do_nothing,
+        start_app, restart_app, stop_app, rollback_app, scale_app, deescalate_app, increase_resources, isolate_app,
+        notify_owner, notify_admins, do_nothing,
     )
 }
 

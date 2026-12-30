@@ -19,6 +19,7 @@ from conftest import REPOSITORY_ROOT
 def docker_actions(monkeypatch):
     actions = Mock(start=AsyncMock(), scale=AsyncMock())
     monkeypatch.setattr(app_lifecycle, "scale", actions.scale)
+    monkeypatch.setattr(app_lifecycle, "is_isolated", lambda _app_id: False)
     monkeypatch.setattr(alert_actions, "start", actions.start)
     monkeypatch.setattr(alert_actions, "scale", actions.scale)
     return actions
@@ -161,6 +162,7 @@ def test_going_back_to_the_minimum_is_saved(db, app, monkeypatch):
 def test_a_fixed_port_explains_why_the_app_does_not_scale(db, make_app, app, monkeypatch):
     docker = Mock()
     monkeypatch.setattr(app_queries, "get_docker_client", AsyncMock(return_value=docker))
+    monkeypatch.setattr(app_lifecycle, "is_isolated", lambda _app_id: False)
     fixed = make_app(app.user, "fija", max_scale=3, current_scale=1, services=[
         {"name": "web", "image": "nginx", "ports": ["8080:80"]},
     ])
@@ -218,7 +220,7 @@ def test_old_actions_are_replaced_in_the_saved_alerts(db, app):
     current = [{"name": a.name, "description": a.description} for a in action_crud.get_all(db)]
     db.add_all([models.Action(name="trigger_backup", description="Backup"), models.CustomAlert(
         app_id=app.id, alert="Vieja", expr="x", for_time="1m", severity="warning", summary="s", description="d",
-        firing_action="send_email", resolved_action="trigger_backup",
+        firing_action="increase_cpu_limit", resolved_action="trigger_backup",
     ), models.CustomAlert(
         app_id=app.id, alert="Actual", expr="x", for_time="1m", severity="warning", summary="s", description="d",
         firing_action="notify_admin", resolved_action="scale_app",
@@ -228,7 +230,7 @@ def test_old_actions_are_replaced_in_the_saved_alerts(db, app):
         action_crud.sync(db, current)
         assert [action.name for action in action_crud.get_all(db)] == [action["name"] for action in current]
         assert [(a.firing_action, a.resolved_action) for a in db.query(models.CustomAlert)] == [
-            ("notify_owner", "do_nothing"), ("notify_admins", "scale_app"),
+            ("increase_resources", "do_nothing"), ("notify_admins", "scale_app"),
         ]
 
 

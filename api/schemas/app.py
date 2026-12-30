@@ -21,6 +21,8 @@ class ResourceLimits(BaseModel):
 
 class ResourceConfig(BaseModel):
     limits: Optional[ResourceLimits] = None
+    # How far an alert can raise the limits
+    max: Optional[ResourceLimits] = None
 
 class Service(BaseModel):
     name: str
