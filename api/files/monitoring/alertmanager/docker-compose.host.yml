@@ -1,0 +1,11 @@
+# Alertmanager has no password: with its port published, any app deployed could invent alerts about the others
+volumes:
+  alertmanager_data: {}
+
+services:
+  alertmanager:
+    extends:
+      file: docker-compose.yml
+      service: alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"

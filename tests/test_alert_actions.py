@@ -246,7 +246,7 @@ def test_only_alertmanager_can_send_alerts(db, app, call, rules):
 
 
 def test_alertmanager_is_told_to_read_the_key():
-    for file in (REPOSITORY_ROOT / ALERTMANAGER_KEY_FILE).parent.glob("*.yml"):
+    for file in (REPOSITORY_ROOT / ALERTMANAGER_KEY_FILE).parent.glob("alertmanager*.yml"):
         [receiver] = yaml.safe_load(file.read_text(encoding="utf-8"))["receivers"]
         [webhook] = receiver["webhook_configs"]
         assert webhook["http_config"]["authorization"] == {"credentials_file": "/config/api_key"}

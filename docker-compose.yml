@@ -1,5 +1,6 @@
 include:
   - path: api/files/monitoring/docker-compose.yml
+  - path: api/files/monitoring/alertmanager/${ALERTMANAGER_COMPOSE:-docker-compose.yml}
   - path: api/files/rules/${OPA_COMPOSE:-docker-compose.yml}
 
 services:

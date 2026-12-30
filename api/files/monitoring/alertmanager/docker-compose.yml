@@ -1,0 +1,14 @@
+volumes:
+  alertmanager_data: {}
+
+services:
+  alertmanager:
+    image: prom/alertmanager:latest
+    container_name: alertmanager
+    restart: always
+    volumes:
+      - "./:/config"
+      - "alertmanager_data:/data"
+    command: --config.file=/config/${ALERTMANAGER_CONFIG:-alertmanager.yml}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
