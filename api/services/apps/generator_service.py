@@ -1,6 +1,7 @@
 ''' This module contains the functions to CRUD the docker-compose and prometheus yaml files'''
 import shutil
 import copy
+import posixpath
 from pathlib import Path
 import yaml
 from api.config.proxy import get_config
@@ -13,6 +14,21 @@ def write_yaml(obj, path):
     ''' Write yaml file '''
     with open(path, "w", encoding="utf-8") as file:
         yaml.dump_all(obj, file)
+
+
+def _is_root(path: str):
+    return path.startswith("/") and not posixpath.normpath(path).strip("/")
+
+
+def _service_volume(path: str):
+    ''' Volume for Compose, or None if it is not valid. The root of the host is never mounted:
+    the service gets a volume of its own instead '''
+    parts = path.split(":")
+    if len(parts) > 1 and _is_root(parts[0]):
+        parts = [part for part in parts if part.startswith("/") and not _is_root(part)][-1:]
+    if len(parts) == 1:
+        return parts[0] if parts[0].startswith("/") and not _is_root(parts[0]) else None
+    return ":".join(parts) or None
 
 
 def docker_compose_generator(app: App):
@@ -65,10 +81,9 @@ def docker_compose_generator(app: App):
         volumes_raw = srv_dict.pop('volumes', [])
         service_volumes = []
         for v in volumes_raw:
-            path_str = v.get('path', '')
-            # Validamos que el binding contenga el separador básico de docker ':'
-            if ":" in path_str and not path_str.startswith("/:/:"):
-                service_volumes.append(path_str)
+            volume = _service_volume(v.get('path', ''))
+            if volume:
+                service_volumes.append(volume)
         
         # 2. PROCESAMIENTO DE SCRIPTS INICIALES (Startup Scripts)
         startup_scripts = srv_dict.pop('startup_scripts', [])
