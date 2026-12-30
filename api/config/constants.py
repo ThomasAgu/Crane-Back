@@ -38,6 +38,13 @@ JWT_EXPIRATION_TIME_MINUTES = int(
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
 
+# Account that sends the emails about alerts (optional)
+SMTP_HOST = os.getenv("SMTP_HOST")
+SMTP_PORT = int(os.getenv("SMTP_PORT") or 587)
+SMTP_USER = os.getenv("SMTP_USER")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD")
+SMTP_FROM = os.getenv("SMTP_FROM") or SMTP_USER
+
 # Sqlite database file path
 SQLITE_FILE = "sqlite:///./sql_app.db"
 
@@ -46,6 +53,8 @@ PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://127.0.0.1:9090").rstrip("/"
 PROMETHEUS_QUERY_TIMEOUT_SECONDS = float(
     os.getenv("PROMETHEUS_QUERY_TIMEOUT_SECONDS") or 10
 )
+ALERTMANAGER_API_URL = os.getenv("ALERTMANAGER_API_URL", "http://127.0.0.1:9093/api/v2/alerts")
+ALERTMANAGER_KEY_FILE = "api/files/monitoring/alertmanager/api_key"
 PROMETHEUS_SCRAPE_INTERVAL = "5s"
 PROMETHEUS_APP_SCRAPES_FILE = "api/files/monitoring/prometheus/scrape/apps.yml"
 PROMETHEUS_NETWORK_NAME = "crane-prometheus-net"

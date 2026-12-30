@@ -98,6 +98,12 @@ def set_force_stop(db: Session, app_id: int, force_stop: bool):
         db.commit()
 
 
+def set_current_scale(db: Session, app_id: int, current_scale: int):
+    ''' Record how many replicas the app has '''
+    get_by_id(db, app_id).current_scale = current_scale
+    db.commit()
+
+
 def delete_physical(db: Session, app_id: int, user_id: int = None):
     """Delete app physically from database. Repository check should be done before calling this."""
     db_app = get_by_id(db, app_id, user_id)

@@ -1,7 +1,7 @@
 {
   "service_down": {
     "firing": "start_app",
-    "resolved": "send_email"
+    "resolved": "notify_owner"
   },
   "high_request_count": {
     "firing": "scale_app",
