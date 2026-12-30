@@ -3,8 +3,6 @@ services:
     image: openpolicyagent/opa:latest
     container_name: opa
     restart: always
-    ports:
-      - "127.0.0.1:8181:8181"
     volumes:
       - ./policy:/policy:ro
     command:

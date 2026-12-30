@@ -59,6 +59,7 @@ de Docker y puede controlar el daemon: no la expongas a Internet.
 
 - Sus puertos y los de su Traefik se publican en `127.0.0.1`, aunque la aplicación pida otra dirección.
 - El panel de Traefik está desactivado.
+- No llegan a OPA, que decide los permisos: solo la API se conecta con él, por la red interna de Docker.
 - Los volúmenes son propios de cada aplicación: se escribe solo la ruta del contenedor, como `/data`. No se
   pueden montar carpetas de la computadora ni el socket de Docker.
 - `${NOMBRE}` se pasa como texto: Compose no lo reemplaza por las variables de la API.
@@ -77,8 +78,9 @@ el navegador lo pide. Si no conecta, usa http://localhost:3000.
 Para compilar una copia local del frontend, define `CRANE_FRONT_CONTEXT` en `.env`
 con su ruta.
 
-Para ejecutar la API fuera de Docker, define `ALERTMANAGER_CONFIG=alertmanager.host.yml`
-en `.env` y ejecuta:
+Para ejecutar la API fuera de Docker, define `ALERTMANAGER_CONFIG=alertmanager.host.yml` y
+`OPA_COMPOSE=docker-compose.host.yml` en `.env`. El segundo publica el puerto de OPA, que no tiene
+contraseña: con él, una aplicación desplegada puede cambiar los permisos. Úsalo solo para desarrollar.
 
 ```sh
 docker compose up -d opa prometheus alertmanager docker-metrics-exporter
