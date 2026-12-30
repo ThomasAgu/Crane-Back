@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from api.services.alerts import alert_actions, alert_webhook
 class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
@@ -116,7 +116,7 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
         start.assert_awaited_once_with(db, app.id)
 
     async def test_repeated_firing_notification_retries_start_action(self):
-        db = object()
+        db = Mock()
         app = SimpleNamespace(id=1)
         custom_alert = SimpleNamespace(id=3)
         notification = {
@@ -164,6 +164,7 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
                 "record_alert_state",
                 return_value=(None, False),
             ),
+            patch.object(alert_webhook.AppCrud, "get_by_id", return_value=app),
             patch.dict(alert_actions.ACTIONS, start_app=start_action),
         ):
             await alert_webhook.manage_alert(db, notification)

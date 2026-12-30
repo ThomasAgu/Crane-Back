@@ -8,6 +8,7 @@ from starlette import status
 
 import api.db.crud.app_crud as AppCrud
 from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
+from api.services.apps.app_operations import compose_up, exclusive, one_at_a_time
 from api.services.apps.app_queries import get_app_with_docker, get_apps_with_docker
 from api.services.apps.app_runtime import get_router_dir, has_containers
 from api.services.apps.generator_service import (
@@ -21,12 +22,17 @@ from api.services.apps.startup_check import check_app_startup
 logger = logging.getLogger("api-log")
 
 
+def _replace_inherited_folders(app):
+    replace_inherited_folders(app.name, app.docker.compose.ps(all=True))
+
+
+@one_at_a_time
 async def start(db: Session, app_id: str, user_id: int = None):
     ''' Start docker compose for app '''
     app = await get_app_with_docker(db, app_id, user_id)
-    replace_inherited_folders(app.name, app.docker.compose.ps(all=True))
-    app.docker.compose.build()
-    app.docker.compose.up(detach=True)
+    await asyncio.to_thread(_replace_inherited_folders, app)
+    await asyncio.to_thread(app.docker.compose.build)
+    await compose_up(app.docker)
     startup_errors = await asyncio.to_thread(
         check_app_startup,
         app.docker,
@@ -41,35 +47,52 @@ async def start(db: Session, app_id: str, user_id: int = None):
             f"Could not find a running Prometheus-network proxy for app {app.id}"
         )
     prometheus_scrape_generator(app.name, proxy_route.ip)
-    trigger_prometheus_reload()
+    await asyncio.to_thread(trigger_prometheus_reload)
     docker_compose_remove(app.name)
     AppCrud.set_force_stop(db, app.id, False)
     return {"message": f"App {app.name} started"}
 
 
+@one_at_a_time
 async def scale(db: Session, app_id: str, count: int, user_id: int = None):
     ''' Scale app services '''
     app = await get_app_with_docker(db, app_id, user_id)
-    replace_inherited_folders(app.name, app.docker.compose.ps(all=True))
+    await asyncio.to_thread(_replace_inherited_folders, app)
     scales = {service.name: count for service in app.services}
-    app.docker.compose.up(detach=True, scales=scales)
+    await compose_up(app.docker, scales=scales)
     if count > 0:
         AppCrud.set_force_stop(db, app.id, False)
     return {"message": f"App {app.name} scaled"}
 
 
+async def add_replica(db: Session, app):
+    ''' Scale an app up by one, within its maximum '''
+    async with exclusive(app.id):
+        db.refresh(app)
+        count = (app.current_scale or 1) + 1
+        if app.max_scale is not None and count > app.max_scale:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="App is already at its maximum scale")
+
+        result = await scale(db, app.id, count, app.user_id)
+        app.current_scale = count
+        db.commit()
+        return result
+
+
+@one_at_a_time
 async def restart(db: Session, app_id: str, user_id: int):
     ''' Restart app services '''
     app = await get_app_with_docker(db, app_id, user_id)
-    app.docker.compose.restart()
+    await asyncio.to_thread(app.docker.compose.restart)
     AppCrud.set_force_stop(db, app.id, False)
     return {"message": f"App {app.name} restarted"}
 
 
+@one_at_a_time
 async def stop(db: Session, app_id: str, user_id: int):
     ''' Stop app services '''
     app = await get_app_with_docker(db, app_id, user_id)
-    app.docker.compose.stop()
+    await asyncio.to_thread(app.docker.compose.stop)
     AppCrud.set_force_stop(db, app.id, True)
     docker_compose_remove(app.name)
     return {"message": f"App {app.name} stopped"}
@@ -96,6 +119,7 @@ def _remove_containers(app):
             ) from exc
 
 
+@one_at_a_time
 async def delete(db: Session, app_id: int, user_id: int):
     """Delete app on db and docker compose."""
     try:
@@ -106,7 +130,7 @@ async def delete(db: Session, app_id: int, user_id: int):
         docker_compose_remove(app.name)
         prometheus_scrape_remove(app.name)
         await sync_alerts_to_prometheus(db)
-        trigger_prometheus_reload()
+        await asyncio.to_thread(trigger_prometheus_reload)
 
         return {"message": f"App {deleted_app.name} deleted"}
 
@@ -127,5 +151,5 @@ async def refresh_apps_scrapes(db: Session):
         app_name = f"{app.name}-{app.id}"
         prometheus_scrape_generator(app_name, app.ip)
 
-    trigger_prometheus_reload()
+    await asyncio.to_thread(trigger_prometheus_reload)
     return {"message": "Apps refreshed"}

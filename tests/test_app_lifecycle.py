@@ -20,11 +20,7 @@ class AppStartTests(unittest.IsolatedAsyncioTestCase):
                 "get_app_with_docker",
                 new=AsyncMock(return_value=app),
             ),
-            patch.object(
-                app_lifecycle.asyncio,
-                "to_thread",
-                new=AsyncMock(return_value=[]),
-            ),
+            patch.object(app_lifecycle, "check_app_startup", return_value=[]),
             patch.object(
                 app_lifecycle,
                 "get_router_dir",

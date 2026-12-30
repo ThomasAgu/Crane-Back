@@ -2,10 +2,12 @@
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 from api.config.constants import SQLITE_FILE
 
 
-engine = create_engine(SQLITE_FILE, connect_args={"check_same_thread": False})
+# Every deployment keeps its connection while Docker works: a limited pool would leave the rest without one
+engine = create_engine(SQLITE_FILE, connect_args={"check_same_thread": False}, poolclass=NullPool)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

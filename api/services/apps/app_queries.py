@@ -125,7 +125,9 @@ async def get_apps_with_docker(db, user_id: int = None, skip: int = 0, limit: in
     apps = await get_all(db, user_id, skip, limit)
     docker_apps = []
     for app in apps:
-        repository_item = AppCrud.get_by_id(db, app.id, user_id).repository_item
+        if not AppCrud.get_by_id(db, app.id, user_id):
+            continue  # Deleted while Docker answered about the previous ones
+        repository_item = app.repository_item
         app_data = {
             **app.__dict__,
             "services": (
@@ -149,7 +151,6 @@ async def get_apps_with_docker(db, user_id: int = None, skip: int = 0, limit: in
         }
         app_name = f"{app.name}-{app.id}"
         docker_app = AppDocker(**app_data)
-        docker_compose_generator(docker_app)
         proxy_route = await get_router_dir(app_name, await get_docker_client(app.id))
         docker_app.ip = proxy_route.ip
         docker_app.ports = proxy_route.ports
@@ -179,9 +180,11 @@ async def logs(db: Session, app_id: str, user_id: int, since=None):
 
 async def stats(db: Session, app_id: str, user_id: int):
     ''' Get stats for app services containers '''
-    app = await get_app_with_docker(db, app_id, user_id)
-    app_stats = await asyncio.to_thread(app.docker.stats)
+    app = await get_app_by_id(db, app_id, user_id, include_runtime=False, include_alerts=False)
+    project_name = f"{app.name}-{app.id}"
+    docker = await get_docker_client(project_name)
+    app_stats = await asyncio.to_thread(docker.stats)
     app_stats = [
-        service for service in app_stats if service.container_name.startswith(app.name)
+        service for service in app_stats if service.container_name.startswith(project_name)
     ]
     return app_stats

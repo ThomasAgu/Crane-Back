@@ -1,4 +1,6 @@
 ''' Manages the custom alerts of an app. '''
+import asyncio
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -35,7 +37,7 @@ async def create(db, app_id, alert, sync_prometheus=True):
     AppPolicyCrud.create(db, app_id, new_alert, alert)
     if sync_prometheus:
         await sync_alerts_to_prometheus(db)
-        trigger_prometheus_reload()
+        await asyncio.to_thread(trigger_prometheus_reload)
     return new_alert
 
 
@@ -71,7 +73,7 @@ async def update(db, app_id, alert, alert_id):
 
     # Sync all custom alerts to Prometheus rules file
     await sync_alerts_to_prometheus(db)
-    trigger_prometheus_reload()
+    await asyncio.to_thread(trigger_prometheus_reload)
 
     return {"message": "Custom alert and policy updated successfully"}
 
@@ -85,7 +87,7 @@ async def delete(db, app_id, alert_id):
     result = AlertCrud.delete(db, alert_id)
     # Sync all custom alerts to Prometheus rules file
     await sync_alerts_to_prometheus(db)
-    trigger_prometheus_reload()
+    await asyncio.to_thread(trigger_prometheus_reload)
     return result
 
 

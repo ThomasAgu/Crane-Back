@@ -1,4 +1,6 @@
 ''' What Docker reports about the containers of an app. '''
+import asyncio
+
 from python_on_whales import docker
 
 from api.config.constants import PROMETHEUS_NETWORK_NAME
@@ -70,6 +72,10 @@ def get_app_runtime_access(project_name):
 
 async def get_router_dir(app_name: str, docker):
     ''' Get proxy container ip and ports '''
+    return await asyncio.to_thread(_find_router, app_name, docker)
+
+
+def _find_router(app_name, docker):
     containers = docker.ps(filters={"name": app_name})
 
     if not containers:

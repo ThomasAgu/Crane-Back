@@ -16,6 +16,7 @@ from api.db import models
 from api.schemas.app import App
 from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
 from api.services.apps.app_lifecycle import scale
+from api.services.apps.app_operations import compose_up, one_at_a_time
 from api.services.apps.app_queries import decode_app_environment, get_operation_feedback
 from api.services.apps.app_runtime import get_router_dir
 from api.services.apps.app_validation import mounts_host_path, own_volume, validate_app_configuration
@@ -66,9 +67,13 @@ async def create(db: Session, app: App, user_id: int):
                 raise
         return decode_app_environment(db_app)
 
+    return await _deploy(db, db_app.id, db_app, app, alerts, user_id)
+
+
+@one_at_a_time
+async def _deploy(db, db_app_id, db_app, app, alerts, user_id):
     docker_started = False
     temp_files_generated = False
-    db_app_id = db_app.id
     try:
         # 2. Intentar generar el docker-compose
         compose = docker_compose_generator(app)
@@ -76,9 +81,9 @@ async def create(db: Session, app: App, user_id: int):
 
         # 3. Intentar levantar los contenedores con Docker
         docker = await get_docker_client(app.name)
-        docker.compose.build()
+        await asyncio.to_thread(docker.compose.build)
         docker_started = True
-        docker.compose.up(detach=True)
+        await compose_up(docker)
         if app.current_scale > 1:
             await scale(db, db_app.id, app.current_scale, user_id)
 
@@ -102,7 +107,7 @@ async def create(db: Session, app: App, user_id: int):
 
             await sync_alerts_to_prometheus(db)
 
-        trigger_prometheus_reload()
+        await asyncio.to_thread(trigger_prometheus_reload)
 
         db_app.operation_feedback = record_startup_status(
             db,
@@ -119,7 +124,7 @@ async def create(db: Session, app: App, user_id: int):
         # Si los contenedores llegaron a encenderse, los apagamos y removemos
         if docker_started:
             try:
-                docker.compose.down(volumes=True)
+                await asyncio.to_thread(docker.compose.down, volumes=True)
             except Exception:
                 logger.exception("Could not clean up failed app deployment %s", db_app_id)
 
@@ -240,12 +245,13 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
         deployment.name = new_runtime_name
         compose = docker_compose_generator(deployment)
         docker = await get_docker_client(new_runtime_name)
-        replace_inherited_folders(new_runtime_name, docker.compose.ps(all=True))
-        docker.compose.build()
-        docker.compose.up(detach=True, remove_orphans=True)
+        containers = await asyncio.to_thread(docker.compose.ps, all=True)
+        await asyncio.to_thread(replace_inherited_folders, new_runtime_name, containers)
+        await asyncio.to_thread(docker.compose.build)
+        await compose_up(docker, remove_orphans=True)
         if app.current_scale and app.current_scale > 1:
-            docker.compose.up(
-                detach=True,
+            await compose_up(
+                docker,
                 remove_orphans=True,
                 scales={
                     service.name: app.current_scale
@@ -262,14 +268,14 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
         prometheus_scrape_generator(new_runtime_name, proxy_route.ip)
         if was_deployed and old_runtime_name != new_runtime_name:
             old_docker = await get_docker_client(old_runtime_name)
-            old_docker.compose.down()
+            await asyncio.to_thread(old_docker.compose.down)
             prometheus_scrape_remove(old_runtime_name)
-        trigger_prometheus_reload()
+        await asyncio.to_thread(trigger_prometheus_reload)
     elif was_deployed:
         old_docker = await get_docker_client(old_runtime_name)
-        old_docker.compose.down()
+        await asyncio.to_thread(old_docker.compose.down)
         prometheus_scrape_remove(old_runtime_name)
-        trigger_prometheus_reload()
+        await asyncio.to_thread(trigger_prometheus_reload)
 
     if "alerts" in app.model_fields_set:
         AlertService.replace_app_alerts(db, db_app.id, app.alerts or [])
@@ -288,11 +294,12 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
 
     if will_be_deployed and "alerts" in app.model_fields_set:
         await sync_alerts_to_prometheus(db)
-        trigger_prometheus_reload()
+        await asyncio.to_thread(trigger_prometheus_reload)
 
     return {"message": f"App {app.name} updated"}
 
 
+@one_at_a_time
 async def update(db: Session, app_id: str, app: App, user_id: int):
     existing_app = AppCrud.get_by_id(db, app_id, user_id)
     existing_app_id = existing_app.id if existing_app else None
