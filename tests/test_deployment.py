@@ -360,6 +360,24 @@ class TestOperations:
         run(app_lifecycle.stop(db, app.id, user.id))
         docker.compose.stop.assert_called_once_with()
 
+    def test_remembers_that_the_user_stopped_it(self, db, user, app, docker):
+        def is_stopped():
+            db.refresh(app)
+            return app.force_stop
+
+        for resume in (
+            lambda: app_lifecycle.start(db, app.id, user.id),
+            lambda: app_lifecycle.restart(db, app.id, user.id),
+            lambda: app_lifecycle.scale(db, app.id, 2, user.id),
+        ):
+            run(app_lifecycle.stop(db, app.id, user.id))
+            assert is_stopped()
+            run(app_lifecycle.scale(db, app.id, 0, user.id))
+            assert is_stopped()
+            run(resume())
+            assert not is_stopped()
+        assert json.loads(app.services)[0]["name"] == "web"
+
     def test_delete(self, db, user, app, docker):
         assert run(app_lifecycle.delete(db, app.id, user.id)) == {"message": "App demo deleted"}
         docker.compose.down.assert_called_once_with()

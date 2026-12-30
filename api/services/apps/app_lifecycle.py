@@ -38,6 +38,7 @@ async def start(db: Session, app_id: str, user_id: int = None):
     prometheus_scrape_generator(app.name, proxy_route.ip)
     trigger_prometheus_reload()
     docker_compose_remove(app.name)
+    AppCrud.set_force_stop(db, app.id, False)
     return {"message": f"App {app.name} started"}
 
 
@@ -46,6 +47,8 @@ async def scale(db: Session, app_id: str, count: int, user_id: int = None):
     app = await get_app_with_docker(db, app_id, user_id)
     scales = {service.name: count for service in app.services}
     app.docker.compose.up(detach=True, scales=scales)
+    if count > 0:
+        AppCrud.set_force_stop(db, app.id, False)
     return {"message": f"App {app.name} scaled"}
 
 
@@ -53,6 +56,7 @@ async def restart(db: Session, app_id: str, user_id: int):
     ''' Restart app services '''
     app = await get_app_with_docker(db, app_id, user_id)
     app.docker.compose.restart()
+    AppCrud.set_force_stop(db, app.id, False)
     return {"message": f"App {app.name} restarted"}
 
 
@@ -60,6 +64,7 @@ async def stop(db: Session, app_id: str, user_id: int):
     ''' Stop app services '''
     app = await get_app_with_docker(db, app_id, user_id)
     app.docker.compose.stop()
+    AppCrud.set_force_stop(db, app.id, True)
     docker_compose_remove(app.name)
     return {"message": f"App {app.name} stopped"}
 

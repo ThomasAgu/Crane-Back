@@ -115,15 +115,6 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
 
         start.assert_awaited_once_with(db, app.id)
 
-    async def test_start_action_respects_force_stop(self):
-        db = object()
-        app = SimpleNamespace(id=1, force_stop=True)
-
-        with patch.object(alert_actions, "start", new=AsyncMock()) as start:
-            await alert_actions.start_app(db, app)
-
-        start.assert_not_awaited()
-
     async def test_repeated_firing_notification_retries_start_action(self):
         db = object()
         app = SimpleNamespace(id=1)

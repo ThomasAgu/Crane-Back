@@ -66,7 +66,15 @@ def _resolve_alert_action(db, app_id, alert_name, status, opa_config):
     return None, action_name
 
 
-async def _execute_alert_action(action_name, db, app, alert_name, status, app_id):
+async def _execute_alert_action(action_name, db, app, alert_name, status, app_id, custom_alert=None):
+    if custom_alert is None and app.force_stop:
+        logger.info(
+            "Ignoring the action of global alert %s for app %s because its user stopped it",
+            alert_name,
+            app_id,
+        )
+        return
+
     action = ACTIONS.get(action_name)
     if not action:
         logger.warning(
@@ -194,7 +202,7 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
         )
         if context["was_firing"] == is_firing:
             if is_firing:
-                _, action_name = _resolve_alert_action(
+                custom_alert, action_name = _resolve_alert_action(
                     db, app_id, alert_name, "firing", opa_config
                 )
                 if action_name == "start_app":
@@ -205,15 +213,16 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
                         alert_name,
                         "firing",
                         app_id,
+                        custom_alert,
                     )
             continue
 
         status = "firing" if is_firing else "resolved"
-        _, action_name = _resolve_alert_action(
+        custom_alert, action_name = _resolve_alert_action(
             db, app_id, alert_name, status, opa_config
         )
         await _execute_alert_action(
-            action_name, db, context["app"], alert_name, status, app_id
+            action_name, db, context["app"], alert_name, status, app_id, custom_alert
         )
 
     return {"message": "Alerts processed"}
