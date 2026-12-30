@@ -1,0 +1,8 @@
+# Only to run the API outside Docker: OPA has no password, so any app deployed could change the permissions
+services:
+  opa:
+    extends:
+      file: docker-compose.yml
+      service: opa
+    ports:
+      - "127.0.0.1:8181:8181"
