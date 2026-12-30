@@ -10,6 +10,7 @@ class AppStartTests(unittest.IsolatedAsyncioTestCase):
         app = SimpleNamespace(
             id=1,
             name="app1-1",
+            current_scale=1,
             docker=SimpleNamespace(compose=compose),
         )
         proxy_route = SimpleNamespace(ip="172.21.0.6")

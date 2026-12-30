@@ -111,7 +111,7 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
         app = SimpleNamespace(id=1, force_stop=False)
 
         with patch.object(alert_actions, "start", new=AsyncMock()) as start:
-            await alert_actions.start_app(db, app)
+            await alert_actions.start_app(db, app, None)
 
         start.assert_awaited_once_with(db, app.id)
 
@@ -169,7 +169,7 @@ class AlertActionRetryTests(unittest.IsolatedAsyncioTestCase):
         ):
             await alert_webhook.manage_alert(db, notification)
 
-        start_action.assert_awaited_once_with(db, app)
+        start_action.assert_awaited_once_with(db, app, alert_actions.AlertEvent("Alerta custom", "firing"))
 
 if __name__ == "__main__":
     unittest.main()

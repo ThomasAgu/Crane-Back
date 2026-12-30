@@ -11,7 +11,7 @@ from api.clients.opa_client import get_opa_raw_data
 from api.config.constants import OPA_ALERT_RULES_CONFIG_NAME
 from api.db.models import AppPolicy, CustomAlert
 from api.schemas.alert import AlertNotification
-from api.services.alerts.alert_actions import ACTIONS
+from api.services.alerts.alert_actions import ACTIONS, AlertEvent, run_action
 from api.services.apps.app_operations import one_at_a_time
 
 logger = logging.getLogger("api-log")
@@ -68,7 +68,7 @@ def _resolve_alert_action(db, app_id, alert_name, status, opa_config):
 
 
 @one_at_a_time
-async def _execute_alert_action(db, app_id, action_name, app, alert_name, status, custom_alert=None):
+async def _execute_alert_action(db, app_id, action_name, app, alert_name, status, custom_alert=None, summary=None):
     # The user can have changed or deleted the app while the action waited for its turn
     db.expire(app)
     app = AppCrud.get_by_id(db, app_id, None)
@@ -83,8 +83,7 @@ async def _execute_alert_action(db, app_id, action_name, app, alert_name, status
         )
         return
 
-    action = ACTIONS.get(action_name)
-    if not action:
+    if action_name not in ACTIONS:
         logger.warning(
             "No valid action configured for alert %s (%s) on app %s: %s",
             alert_name,
@@ -102,7 +101,7 @@ async def _execute_alert_action(db, app_id, action_name, app, alert_name, status
         app_id,
     )
     try:
-        await action(db, app)
+        await run_action(action_name, db, app, AlertEvent(alert_name, status, summary))
     except Exception:
         logger.exception(
             "Alert action %s failed for alert %s on app %s",
@@ -159,6 +158,7 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
         if alert_key not in alert_contexts:
             alert_contexts[alert_key] = {
                 "app": app,
+                "summary": alert.annotations.summary if alert.annotations else None,
                 "was_firing": AlertHistoryCrud.has_active_alert_instances(
                     db,
                     app_id=app_id,
@@ -215,7 +215,8 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
                 )
                 if action_name == "start_app":
                     await _execute_alert_action(
-                        db, app_id, action_name, context["app"], alert_name, "firing", custom_alert
+                        db, app_id, action_name, context["app"], alert_name, "firing", custom_alert,
+                        context["summary"],
                     )
             continue
 
@@ -224,7 +225,8 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
             db, app_id, alert_name, status, opa_config
         )
         await _execute_alert_action(
-            db, app_id, action_name, context["app"], alert_name, status, custom_alert
+            db, app_id, action_name, context["app"], alert_name, status, custom_alert,
+            context["summary"],
         )
 
     return {"message": "Alerts processed"}

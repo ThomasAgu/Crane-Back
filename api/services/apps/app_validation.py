@@ -30,6 +30,21 @@ def own_volume(path: str):
     ), None)
 
 
+def fixed_port_problem(services):
+    ''' Why the services cannot have several replicas, or None if they can '''
+    for service in services:
+        for port in service.ports or []:
+            *_, host_port, container_port = ["", *port.rsplit(":", 2)]
+            one_of_many = "-" in host_port and "-" not in container_port
+            if host_port not in ("", "0") and not one_of_many:
+                return (
+                    f"No puede tener más de una réplica porque el servicio '{service.name}' usa el puerto fijo "
+                    f"{host_port}, que un solo contenedor puede ocupar. Escribí solo el puerto del contenedor: "
+                    f"'{container_port}'."
+                )
+    return None
+
+
 def validate_app_configuration(app: App):
     """Validate configuration before it can create database or Docker state."""
     errors = []
@@ -74,6 +89,8 @@ def validate_app_configuration(app: App):
                 errors.append(f"La red '{network_name}' está repetida en el servicio '{label}'.")
             network_names.add(network_name)
 
+    if (app.current_scale or 1) > 1 and (problem := fixed_port_problem(app.services)):
+        errors.append(problem)
     if app.min_scale is not None and app.current_scale is not None and app.min_scale > app.current_scale:
         errors.append("La escala mínima no puede ser mayor que la escala actual.")
     if app.current_scale is not None and app.max_scale is not None and app.current_scale > app.max_scale:

@@ -1,4 +1,5 @@
 ''' Main application file '''
+import asyncio
 import json
 from logging.config import dictConfig
 from dotenv import load_dotenv
@@ -36,7 +37,7 @@ from api.services.permissions.policy_update_service import (
 )
 from api.db.database import create_db_and_tables
 from api.db.crud import action_crud, scenario_crud, user_crud
-from api.db.schemas import ActionCreate, ScenarioCreate
+from api.db.schemas import ScenarioCreate
 from fastapi.middleware.cors import CORSMiddleware
 
 dictConfig(LogConfig().dict())
@@ -51,7 +52,6 @@ if not docker_running():
 
 def populate_firing_actions(db):
     ''' Populate firing_actions table from configuration file '''
-    from api.db import models
     import os
     
     config_file = os.path.join(os.path.dirname(__file__), 'api', 'files', 'firing_actions.json')
@@ -59,18 +59,7 @@ def populate_firing_actions(db):
         with open(config_file, 'r', encoding='utf-8') as f:
             actions_config = json.load(f)
         
-        for action_config in actions_config:
-            existing_action = db.query(models.Action).filter(
-                models.Action.name == action_config['name']
-            ).first()
-            
-            if not existing_action:
-                action_data = ActionCreate(
-                    name=action_config['name'],
-                    description=action_config['description']
-                )
-                action_crud.create(db, action_data)
-                print(f"Created firing action: {action_config['name']}")
+        action_crud.sync(db, actions_config)
     except FileNotFoundError:
         print(f"Warning: Configuration file not found at {config_file}")
 
@@ -105,10 +94,13 @@ def populate_scenarios(db):
 async def startup_event():
     ''' Start basic services on startup '''
     from api.db.database import SessionLocal
+    from api.services.alerts.alertmanager_access import ensure_key, reload_alertmanager
     from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus
     from api.services.alerts.prometheus_sync_service import trigger_prometheus_reload
     
     create_db_and_tables()
+    ensure_key()
+    await asyncio.to_thread(reload_alertmanager)
     # se va a ir esto me parece porque ya lo tenemos en base de datos
     data = json.load(open(OPA_ALERT_RULES_CONFIG_FILE, encoding='utf-8'))
     update_or_create_opa_data(data, OPA_ALERT_RULES_CONFIG_NAME)

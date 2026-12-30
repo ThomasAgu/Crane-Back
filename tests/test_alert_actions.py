@@ -1,15 +1,24 @@
 """Alertmanager webhook: from the notification to the action on the app."""
 import asyncio
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+import yaml
 
+from api.config.constants import ALERTMANAGER_KEY_FILE
 from api.db import models
-from api.services.alerts import alert_actions, alert_webhook
+from api.db.crud import action_crud
+from api.services.alerts import alert_actions, alert_messages, alert_webhook, alertmanager_access
+from api.services.apps import app_lifecycle, app_queries
+from conftest import REPOSITORY_ROOT
+
+
 @pytest.fixture
 def docker_actions(monkeypatch):
     actions = Mock(start=AsyncMock(), scale=AsyncMock())
+    monkeypatch.setattr(app_lifecycle, "scale", actions.scale)
     monkeypatch.setattr(alert_actions, "start", actions.start)
     monkeypatch.setattr(alert_actions, "scale", actions.scale)
     return actions
@@ -31,7 +40,9 @@ def app(make_user, make_app):
 def notify(call):
     def send(status="firing", name="Caida", **labels):
         alert = {"status": status, "labels": {"alertname": name, **labels}, "fingerprint": "f"}
-        response = call("POST", "/monitoring/alert", json={
+        alertmanager_access.ensure_key()
+        key = Path(ALERTMANAGER_KEY_FILE).read_text()
+        response = call("POST", "/monitoring/alert", {"Authorization": f"Bearer {key}"}, json={
             "status": status, "groupLabels": {}, "alerts": [alert],
         })
         assert response.status_code == 200
@@ -100,32 +111,142 @@ def test_alerts_that_cannot_be_matched_are_ignored(db, app, rules, docker_action
     docker_actions.scale.assert_not_awaited()
 
 
-async def _run(action, db, app):
-    await alert_actions.ACTIONS[action](db, app)
+EVENT = alert_actions.AlertEvent("Lenta", "firing", "Tarda más de un segundo")
 
 
-@pytest.mark.parametrize("action,scales", [
-    ("start_app", []),
-    ("stop_app", [0]),
-    ("scale_app", [2]),
-    ("deescalate_app", []),
-    ("restart_app", [0, 1]),
-    ("isolate_app", [1]),
+def run(action, db, app, event=EVENT):
+    asyncio.run(alert_actions.run_action(action, db, app, event))
+
+
+@pytest.mark.parametrize("action,before,scales,after", [
+    ("start_app", 1, [], 1),
+    ("stop_app", 1, [0], 1),
+    ("scale_app", 1, [2], 2),
+    ("scale_app", 2, [], 2),
+    ("deescalate_app", 2, [1], 1),
+    ("deescalate_app", 1, [], 1),
+    ("restart_app", 2, [0, 2], 2),
+    ("do_nothing", 1, [], 1),
 ])
-def test_actions_that_change_the_app(db, app, docker_actions, action, scales):
-    asyncio.run(_run(action, db, app))
+def test_actions_that_change_the_app(db, app, docker_actions, action, before, scales, after):
+    app.current_scale = before
+    db.commit()
+    run(action, db, app)
     assert [call.args[2] for call in docker_actions.scale.await_args_list] == scales
     assert docker_actions.start.await_count == (action == "start_app")
+    db.refresh(app)
+    assert app.current_scale == after
+    assert db.query(models.Notification).count() == 0
 
 
-def test_limits_of_the_actions(db, app, docker_actions):
-    app.max_scale = 1
+def test_the_minimum_is_never_zero(db, app, docker_actions):
+    app.min_scale, app.current_scale = 0, 2
     db.commit()
-    asyncio.run(_run("scale_app", db, app))
-    docker_actions.scale.assert_not_awaited()
+    run("deescalate_app", db, app)
+    assert docker_actions.scale.await_args.args[2] == 1
 
 
-def test_every_offered_action_can_run(db, app, docker_actions):
-    for action in db.query(models.Action).all():
-        app.services, app.hosts = json.dumps([]), json.dumps([])
-        asyncio.run(_run(action.name, db, app))
+def test_going_back_to_the_minimum_is_saved(db, app, monkeypatch):
+    docker = Mock()
+    monkeypatch.setattr(app_queries, "get_docker_client", AsyncMock(return_value=docker))
+    docker.compose.ps.return_value = []
+    app.current_scale = 2
+    db.commit()
+    run("deescalate_app", db, app)
+    docker.compose.up.assert_called_once_with(detach=True, scales={"api": 1})
+    db.refresh(app)
+    assert (app.current_scale, json.loads(app.services)[0]["name"]) == (1, "api")
+
+
+def test_a_fixed_port_explains_why_the_app_does_not_scale(db, make_app, app, monkeypatch):
+    docker = Mock()
+    monkeypatch.setattr(app_queries, "get_docker_client", AsyncMock(return_value=docker))
+    fixed = make_app(app.user, "fija", max_scale=3, current_scale=1, services=[
+        {"name": "web", "image": "nginx", "ports": ["8080:80"]},
+    ])
+    run("scale_app", db, fixed)
+    docker.compose.up.assert_not_called()
+    db.refresh(fixed)
+    assert fixed.current_scale == 1
+    notice = db.query(models.Notification).one()
+    assert (notice.user_id, notice.name) == (app.user_id, "No se pudo actuar sobre 'fija'")
+    assert "puerto fijo 8080" in notice.description and "'80'" in notice.description
+
+
+def test_other_failures_are_not_hidden(db, app, docker_actions):
+    docker_actions.start.side_effect = RuntimeError("sin docker")
+    with pytest.raises(RuntimeError):
+        run("start_app", db, app)
+
+
+@pytest.mark.parametrize("status,title,text", [
+    ("firing", "Alerta en 'demo': Lenta", "Se activó la alerta 'Lenta' de la aplicación 'demo'. Tarda más de un segundo"),
+    ("resolved", "Alerta resuelta en 'demo': Lenta", "Se resolvió la alerta 'Lenta' de la aplicación 'demo'."),
+])
+def test_notifies_the_owner(db, app, status, title, text):
+    run("notify_owner", db, app, alert_actions.AlertEvent("Lenta", status, "Tarda más de un segundo"))
+    notice = db.query(models.Notification).one()
+    assert (notice.user_id, notice.name, notice.description) == (app.user_id, title, text)
+
+
+def test_notifies_the_active_administrators(db, app, make_user):
+    admins = {make_user("admin", "ADMIN", "USER").id, make_user("otra", "ADMIN").id}
+    make_user("baja", "ADMIN", is_active=False)
+    run("notify_admins", db, app)
+    assert {notice.user_id for notice in db.query(models.Notification)} == admins
+    assert db.query(models.Notification).count() == 2
+
+
+def test_the_email_is_optional_and_its_failures_do_not_stop_the_notification(db, app, monkeypatch):
+    send = Mock(side_effect=OSError("sin red"))
+    monkeypatch.setattr(alert_messages, "send_email", send)
+    run("notify_owner", db, app)
+    send.assert_not_called()
+    monkeypatch.setattr(alert_messages, "email_is_configured", lambda: True)
+    run("notify_owner", db, app)
+    assert send.call_args.args[:2] == ("ana@example.com", "CRANE: Alerta en 'demo': Lenta")
+    assert db.query(models.Notification).count() == 2
+
+
+def test_the_offered_actions_are_the_ones_that_exist(db):
+    assert [action.name for action in action_crud.get_all(db)] == list(alert_actions.ACTIONS)
+    rules = json.loads((REPOSITORY_ROOT / "api/files/rules/policy/alert.json").read_text(encoding="utf-8"))
+    assert {name for rule in rules.values() for name in rule.values()} <= set(alert_actions.ACTIONS)
+
+
+def test_old_actions_are_replaced_in_the_saved_alerts(db, app):
+    current = [{"name": a.name, "description": a.description} for a in action_crud.get_all(db)]
+    db.add_all([models.Action(name="trigger_backup", description="Backup"), models.CustomAlert(
+        app_id=app.id, alert="Vieja", expr="x", for_time="1m", severity="warning", summary="s", description="d",
+        firing_action="send_email", resolved_action="trigger_backup",
+    ), models.CustomAlert(
+        app_id=app.id, alert="Actual", expr="x", for_time="1m", severity="warning", summary="s", description="d",
+        firing_action="notify_admin", resolved_action="scale_app",
+    )])
+    db.commit()
+    for _ in range(2):
+        action_crud.sync(db, current)
+        assert [action.name for action in action_crud.get_all(db)] == [action["name"] for action in current]
+        assert [(a.firing_action, a.resolved_action) for a in db.query(models.CustomAlert)] == [
+            ("notify_owner", "do_nothing"), ("notify_admins", "scale_app"),
+        ]
+
+
+def test_only_alertmanager_can_send_alerts(db, app, call, rules):
+    body = {"status": "firing", "groupLabels": {}, "alerts": []}
+    for headers in ({}, {"Authorization": "Bearer "}, {"Authorization": "Bearer otra"}):
+        assert call("POST", "/monitoring/alert", headers, json=body).status_code == 401
+    alertmanager_access.ensure_key()
+    key = Path(ALERTMANAGER_KEY_FILE).read_text()
+    alertmanager_access.ensure_key()
+    assert Path(ALERTMANAGER_KEY_FILE).read_text() == key and len(key) > 30
+    for headers in ({}, {"Authorization": "Bearer otra"}, {"Authorization": key}):
+        assert call("POST", "/monitoring/alert", headers, json=body).status_code == 401
+    assert call("POST", "/monitoring/alert", {"Authorization": f"Bearer {key}"}, json=body).status_code == 200
+
+
+def test_alertmanager_is_told_to_read_the_key():
+    for file in (REPOSITORY_ROOT / ALERTMANAGER_KEY_FILE).parent.glob("*.yml"):
+        [receiver] = yaml.safe_load(file.read_text(encoding="utf-8"))["receivers"]
+        [webhook] = receiver["webhook_configs"]
+        assert webhook["http_config"]["authorization"] == {"credentials_file": "/config/api_key"}

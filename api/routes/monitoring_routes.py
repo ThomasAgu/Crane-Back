@@ -6,6 +6,7 @@ import api.services.monitoring.monitoring_service as MonitoringService
 from api.db.database import get_db
 from api.services.permissions.auth_service import verify_jwt
 from api.services.alerts.alert_webhook import manage_alert
+from api.services.alerts.alertmanager_access import verify_alertmanager
 
 monitoringRouter = APIRouter()
 
@@ -22,6 +23,6 @@ async def stop():
 async def restart():
     return await MonitoringService.restart_monitoring()
 
-@monitoringRouter.post("/alert", tags=["Monitoring"], description="Receive Alert Manager Webhook notification")
+@monitoringRouter.post("/alert", tags=["Monitoring"], description="Receive Alert Manager Webhook notification", dependencies=[Depends(verify_alertmanager)])
 async def alert(data: Dict[Any, Any], db: Session = Depends(get_db)):
     return await manage_alert(db, data)

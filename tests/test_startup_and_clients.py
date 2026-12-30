@@ -9,10 +9,10 @@ import pytest
 import yaml
 from fastapi import HTTPException
 
-from api.clients import docker_client, opa_client
+from api.clients import docker_client, email_client, opa_client
 from api.config import constants
 from api.db import database, models
-from api.services.alerts import prometheus_sync_service
+from api.services.alerts import alertmanager_access, prometheus_sync_service
 from api.services.permissions import rbac_policy_service
 from conftest import DATABASE_FILE, REPOSITORY_ROOT, RULES_DIRECTORY
 
@@ -26,7 +26,7 @@ def test_the_suite_is_isolated():
         client.container.list()
 
 
-def test_startup_prepares_the_database(db, api_app, monkeypatch):
+def test_startup_prepares_the_database(db, api_app, monkeypatch, isolated_files):
     import main
 
     monkeypatch.chdir(REPOSITORY_ROOT)
@@ -34,6 +34,10 @@ def test_startup_prepares_the_database(db, api_app, monkeypatch):
     monkeypatch.setattr(main, "update_or_create_opa_data", load_data)
     monkeypatch.setattr(main, "update_opa_policies_from_db", load_policies)
     monkeypatch.setattr(prometheus_sync_service, "trigger_prometheus_reload", reload)
+    key = isolated_files / "api_key"
+    monkeypatch.setattr(alertmanager_access, "ALERTMANAGER_KEY_FILE", str(key))
+    post = Mock()
+    monkeypatch.setattr(alertmanager_access.requests, "post", post)
     monkeypatch.setattr(main, "ADMIN_EMAIL", "admin@example.com")
     monkeypatch.setattr(main, "ADMIN_PASSWORD", "clave-123")
     roles = db.query(models.Role).count()
@@ -45,6 +49,41 @@ def test_startup_prepares_the_database(db, api_app, monkeypatch):
     assert scenarios and len(scenarios) == len(set(scenarios))
     assert load_data.call_args.args[1] == constants.OPA_ALERT_RULES_CONFIG_NAME
     assert load_policies.call_count == reload.call_count == 2
+    assert key.read_text()
+    assert post.call_args.args == ("http://127.0.0.1:1/-/reload",)
+
+
+class TestEmail:
+    @pytest.fixture
+    def smtp(self, monkeypatch):
+        servers = Mock()
+        monkeypatch.setattr(email_client, "smtplib", servers)
+        for name, value in {"SMTP_HOST": "mail", "SMTP_PORT": 587, "SMTP_USER": "crane", "SMTP_PASSWORD": "clave", "SMTP_FROM": "crane@example.com"}.items():
+            monkeypatch.setattr(email_client, name, value)
+        for kind in (servers.SMTP, servers.SMTP_SSL):
+            kind.return_value.__enter__ = lambda server: server
+            kind.return_value.__exit__ = Mock(return_value=False)
+        return servers
+
+    def test_is_encrypted_before_the_password(self, smtp):
+        email_client.send_email("ana@example.com", "Alerta\nBcc: otro@example.com", "Hola")
+        server = smtp.SMTP.return_value
+        assert [call[0] for call in server.method_calls] == ["starttls", "login", "send_message"]
+        message = server.send_message.call_args.args[0]
+        assert (message["To"], message["Bcc"]) == ("ana@example.com", None)
+        assert message["Subject"] == "Alerta Bcc: otro@example.com"
+        assert message.get_content().strip() == "Hola"
+
+    def test_port_465_is_encrypted_from_the_start(self, smtp, monkeypatch):
+        monkeypatch.setattr(email_client, "SMTP_PORT", 465)
+        email_client.send_email("ana@example.com", "Alerta", "Hola")
+        smtp.SMTP.assert_not_called()
+        assert [call[0] for call in smtp.SMTP_SSL.return_value.method_calls] == ["login", "send_message"]
+
+    def test_is_optional(self, smtp, monkeypatch):
+        assert email_client.email_is_configured()
+        monkeypatch.setattr(email_client, "SMTP_HOST", None)
+        assert not email_client.email_is_configured()
 
 
 class TestDockerClient:

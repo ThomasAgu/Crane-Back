@@ -135,3 +135,4 @@ api/files/rules/applied/*.rego
 api/files/monitoring/rules/app_*.yml
 api/files/monitoring/rules/custom_alerts.yml
 api/files/monitoring/prometheus/scrape/*.yml
+api/files/monitoring/alertmanager/api_key

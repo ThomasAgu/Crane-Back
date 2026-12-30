@@ -122,8 +122,26 @@ rama `main` del frontend. Para ejecutarlos en tu computadora, sigue el README de
 | `api/files` | Configuración de Prometheus, Alertmanager y OPA. Sus contenedores montan estas carpetas: no las muevas. |
 | `docs` | Notas históricas. |
 
-Una acción de alerta nueva se define en `api/services/alerts/alert_actions.py`, se agrega a `ACTIONS`
-y se declara en `api/files/firing_actions.json`.
+### Acciones de alertas
+
+Una alerta ejecuta una acción al activarse y otra al resolverse. El usuario las elige en cada alerta propia; las
+de las alertas globales están en `api/files/rules/policy/alert.json`.
+
+| Acción | Efecto |
+|---|---|
+| `start_app`, `restart_app` y `stop_app` | Inician, reinician y detienen la aplicación. |
+| `scale_app` | Suma una réplica, hasta el máximo de la aplicación. |
+| `deescalate_app` | Vuelve a la cantidad mínima de réplicas. |
+| `notify_owner` y `notify_admins` | Avisan con una notificación y, si hay una cuenta configurada, por email. |
+| `do_nothing` | Solo deja la alerta en el historial. |
+
+Si la aplicación no permite el cambio, por ejemplo sumar una réplica con un puerto fijo, se le avisa a su dueño.
+
+Una acción nueva se define en `api/services/alerts/alert_actions.py`, se agrega a `ACTIONS` y se declara en
+`api/files/firing_actions.json`.
+
+La API solo acepta alertas de Alertmanager, que se identifica con la clave de
+`api/files/monitoring/alertmanager/api_key`. Se genera sola al iniciar y no se versiona.
 
 ### Configuración
 
@@ -136,6 +154,11 @@ Copia `.env.example` como `.env` y completa los valores:
 | `ADMIN_EMAIL` y `ADMIN_PASSWORD` | Crean el primer administrador al iniciar. No modifican un usuario existente. |
 | `GOOGLE_CLIENT_ID` | Habilita el inicio de sesión con Google (opcional). |
 | `CORS_ORIGINS` | Orígenes que pueden llamar a la API, separados por comas. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `SMTP_FROM` | Cuenta que envía los emails de las alertas (opcional). |
+
+Para enviar los emails con Gmail, usa `smtp.gmail.com`, el puerto `587` y una
+[contraseña de aplicación](https://support.google.com/accounts/answer/185833), no la de la cuenta. Aplica los
+cambios de `.env` con `docker compose up -d`.
 
 La base `sql_app.db` se crea al iniciar la API y no se versiona.
 

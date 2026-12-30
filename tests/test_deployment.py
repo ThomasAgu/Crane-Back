@@ -179,6 +179,7 @@ class TestValidation:
         ({"services": [{"name": "a", "image": "x", "volumes": [{"path": "a:b"}]}]}, "ruta de contenedor"),
         ({"services": [{"name": "a", "image": "x", "networks": [{"name": "a b"}]}]}, "nombre inválido"),
         ({"services": [{"name": "a", "image": "x", "networks": [{"name": "r"}] * 2}]}, "está repetida"),
+        ({"services": [{"name": "a", "image": "x", "ports": ["8080:80"]}], "current_scale": 2, "max_scale": 2}, "puerto fijo 8080"),
         ({"min_scale": 2, "current_scale": 1, "max_scale": 3}, "mínima no puede ser mayor que la escala actual"),
         ({"current_scale": 3, "max_scale": 2}, "actual no puede ser mayor"),
         ({"min_scale": 3, "current_scale": 3, "max_scale": 2}, "mínima no puede ser mayor que la escala máxima"),
@@ -211,6 +212,15 @@ class TestValidation:
         app_validation.validate_app_configuration(
             app_data(services=[{"name": "web", "image": "nginx", "volumes": [{"path": path}]}])
         )
+
+
+    @pytest.mark.parametrize("port,can_scale", [
+        ("80", True), ("0:80", True), ("8080-8090:80", True), ("90-91", True), ("127.0.0.1::80", True),
+        ("8080:80", False), ("8080-8081:80-81", False), ("0.0.0.0:8080:80/tcp", False),
+    ])
+    def test_ports_that_allow_several_replicas(self, port, can_scale):
+        services = app_data(services=[{"name": "web", "image": "nginx", "ports": ["53", port]}]).services
+        assert (app_validation.fixed_port_problem(services) is None) is can_scale
 
 
 class TestCreate:
@@ -368,6 +378,21 @@ class TestOperations:
         run(app_lifecycle.start(db, app.id, user.id))
         docker.compose.up.assert_called_once_with(detach=True)
         assert set(scraped_jobs(isolated_files)) == {f"demo-{app.id}"}
+
+    def test_starts_every_replica(self, db, user, make_app, docker):
+        app = make_app(user, services=[{"name": "web", "image": "nginx"}], current_scale=2, max_scale=3)
+        docker.compose.ps.return_value = [web(), web(), proxy()]
+        run(app_lifecycle.start(db, app.id, user.id))
+        docker.compose.up.assert_called_once_with(detach=True, scales={"web": 2})
+
+    def test_start_corrects_replicas_that_never_existed(self, db, user, make_app, docker):
+        services = [{"name": "web", "image": "nginx", "ports": ["8080:80"]}]
+        app = make_app(user, services=services, current_scale=2, max_scale=3)
+        docker.compose.ps.return_value = [web(ports={"80/tcp": [{"HostPort": "8080"}]}), proxy()]
+        run(app_lifecycle.start(db, app.id, user.id))
+        docker.compose.up.assert_called_once_with(detach=True)
+        db.refresh(app)
+        assert (app.current_scale, json.loads(app.services)[0]["name"]) == (1, "web")
 
     def test_start_failures(self, db, user, app, docker):
         docker.ps.return_value = []

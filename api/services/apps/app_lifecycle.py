@@ -11,6 +11,7 @@ from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheu
 from api.services.apps.app_operations import compose_up, exclusive, one_at_a_time
 from api.services.apps.app_queries import get_app_with_docker, get_apps_with_docker
 from api.services.apps.app_runtime import get_router_dir, has_containers
+from api.services.apps.app_validation import fixed_port_problem
 from api.services.apps.generator_service import (
     docker_compose_remove,
     prometheus_scrape_generator,
@@ -32,7 +33,14 @@ async def start(db: Session, app_id: str, user_id: int = None):
     app = await get_app_with_docker(db, app_id, user_id)
     await asyncio.to_thread(_replace_inherited_folders, app)
     await asyncio.to_thread(app.docker.compose.build)
-    await compose_up(app.docker)
+    if (app.current_scale or 1) > 1 and fixed_port_problem(app.services):
+        # Before this was checked, a failed attempt to scale could leave a number of replicas that never existed
+        app.current_scale = 1
+        AppCrud.set_current_scale(db, app.id, 1)
+    if (app.current_scale or 1) > 1:
+        await compose_up(app.docker, scales={service.name: app.current_scale for service in app.services})
+    else:
+        await compose_up(app.docker)
     startup_errors = await asyncio.to_thread(
         check_app_startup,
         app.docker,
@@ -57,6 +65,9 @@ async def start(db: Session, app_id: str, user_id: int = None):
 async def scale(db: Session, app_id: str, count: int, user_id: int = None):
     ''' Scale app services '''
     app = await get_app_with_docker(db, app_id, user_id)
+    if count > 1 and (problem := fixed_port_problem(app.services)):
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=problem)
     await asyncio.to_thread(_replace_inherited_folders, app)
     scales = {service.name: count for service in app.services}
     await compose_up(app.docker, scales=scales)
@@ -71,7 +82,7 @@ async def add_replica(db: Session, app):
         db.refresh(app)
         count = (app.current_scale or 1) + 1
         if app.max_scale is not None and count > app.max_scale:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="App is already at its maximum scale")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="La aplicación ya tiene su máximo de réplicas.")
 
         result = await scale(db, app.id, count, app.user_id)
         app.current_scale = count
