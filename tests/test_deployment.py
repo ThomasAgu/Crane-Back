@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from api.db import models
 from api.schemas.app import App
+from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus
 from api.services.apps import app_deployment, app_lifecycle, app_queries, app_runtime, startup_check
 ALERT = {
     "alert": "Caida", "expr": "up == 0", "for_time": "1m",
@@ -364,6 +365,20 @@ class TestOperations:
         assert run(app_lifecycle.delete(db, app.id, user.id)) == {"message": "App demo deleted"}
         docker.compose.down.assert_called_once_with()
         assert db.query(models.App).count() == 0
+
+    def test_delete_leaves_no_alerts_for_the_next_app(self, db, user, app, docker, make_app, isolated_files):
+        db.add(models.CustomAlert(app_id=app.id, **ALERT))
+        db.commit()
+        run(sync_alerts_to_prometheus(db))
+        rules = isolated_files / "rules" / "custom_alerts.yml"
+        assert "Caida" in rules.read_text(encoding="utf-8")
+
+        deleted_id = app.id
+        run(app_lifecycle.delete(db, deleted_id, user.id))
+        assert "Caida" not in rules.read_text(encoding="utf-8")
+        assert make_app(user).id == deleted_id + 1
+        assert make_app(user, id=deleted_id + 5).id == deleted_id + 5
+        assert make_app(user).id == deleted_id + 6
 
     def test_delete_failures(self, db, user, app, docker, make_user):
         with pytest.raises(HTTPException) as error:
