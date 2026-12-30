@@ -40,13 +40,32 @@ def test_file_on_disk_is_the_generated_compose(isolated_files):
     assert list(yaml.safe_load_all(result["path"].read_text(encoding="utf-8"))) == result["yaml"]
 
 
+@pytest.mark.parametrize("path,expected", [
+    ("datos:/data", ["datos:/data"]),
+    ("/srv/datos:/data:ro", ["/srv/datos:/data:ro"]),
+    ("/data", ["/data"]),
+    ("/:/data", ["/data"]),
+    ("/:/data:ro", ["/data"]),
+    ("//:/data", ["/data"]),
+    ("/srv/../:/data", ["/data"]),
+    ("/:/:/data", ["/data"]),
+    ("/:/", None),
+    ("/", None),
+    ("sin-separador", None),
+    ("", None),
+])
+def test_never_mounts_the_root_of_the_host(path, expected):
+    result = generate({"name": "db", "image": "mysql", "volumes": [{"path": path}]})
+    assert result["yaml"][0]["services"]["db"].get("volumes") == expected
+
+
 def test_full_service():
     result = generate({
         "name": "api",
         "image": "node:22",
         "command": "node index.js",
         "ports": ["8080:80", "9000"],
-        "volumes": [{"path": "datos:/data"}, {"path": "sin-separador"}, {"path": "/:/:/x"}],
+        "volumes": [{"path": "datos:/data"}, {"path": "sin-separador"}],
         "networks": [{"name": "red interna"}, {"name": "crane-net"}],
         "labels": ["equipo=a"],
         "environment": {"DB_HOST": "db"},
