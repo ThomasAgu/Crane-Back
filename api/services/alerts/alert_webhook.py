@@ -12,6 +12,7 @@ from api.config.constants import OPA_ALERT_RULES_CONFIG_NAME
 from api.db.models import AppPolicy, CustomAlert
 from api.schemas.alert import AlertNotification
 from api.services.alerts.alert_actions import ACTIONS
+from api.services.apps.app_operations import one_at_a_time
 
 logger = logging.getLogger("api-log")
 
@@ -66,7 +67,14 @@ def _resolve_alert_action(db, app_id, alert_name, status, opa_config):
     return None, action_name
 
 
-async def _execute_alert_action(action_name, db, app, alert_name, status, app_id, custom_alert=None):
+@one_at_a_time
+async def _execute_alert_action(db, app_id, action_name, app, alert_name, status, custom_alert=None):
+    # The user can have changed or deleted the app while the action waited for its turn
+    db.expire(app)
+    app = AppCrud.get_by_id(db, app_id, None)
+    if not app:
+        return
+
     if custom_alert is None and app.force_stop:
         logger.info(
             "Ignoring the action of global alert %s for app %s because its user stopped it",
@@ -207,13 +215,7 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
                 )
                 if action_name == "start_app":
                     await _execute_alert_action(
-                        action_name,
-                        db,
-                        context["app"],
-                        alert_name,
-                        "firing",
-                        app_id,
-                        custom_alert,
+                        db, app_id, action_name, context["app"], alert_name, "firing", custom_alert
                     )
             continue
 
@@ -222,7 +224,7 @@ async def manage_alert(db: Session, data: Dict[Any, Any]):
             db, app_id, alert_name, status, opa_config
         )
         await _execute_alert_action(
-            action_name, db, context["app"], alert_name, status, app_id, custom_alert
+            db, app_id, action_name, context["app"], alert_name, status, custom_alert
         )
 
     return {"message": "Alerts processed"}

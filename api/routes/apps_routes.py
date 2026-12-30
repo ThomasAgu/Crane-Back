@@ -81,14 +81,7 @@ async def stop(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(g
 
 @appRouter.post("/{app_id}/scale", tags=["Apps"], description="Generate a new instance of the app services")
 async def scale(app=Depends(get_owned_app), db: Session = Depends(get_db)):
-    count = (app.current_scale or 1) + 1
-    if app.max_scale is not None and count > app.max_scale:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="App is already at its maximum scale")
-
-    result = await AppLifecycle.scale(db, app.id, count, app.user_id)
-    app.current_scale = count
-    db.commit()
-    return result
+    return await AppLifecycle.add_replica(db, app)
 
 
 @appRouter.post("/{app_id}/restart", tags=["Apps"], description="Restart services of the app")
