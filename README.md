@@ -89,6 +89,9 @@ Los tests usan una base temporal y no se conectan a Docker, OPA ni Prometheus. L
 OPA real se omiten si `opa` no está instalado; en GitHub Actions siempre se ejecutan. La cobertura
 mínima está en `fail_under` de `pyproject.toml`: súbela cuando mejore, no la bajes.
 
+Los tests E2E están en `e2e/` de crane-front y también corren en cada PR de este repositorio, contra la
+rama `main` del frontend. Para ejecutarlos en tu computadora, sigue el README de ese repositorio.
+
 ### Estructura del código
 
 | Carpeta | Contenido |
