@@ -32,7 +32,10 @@ def container(name, service, **values):
             networks={network: SimpleNamespace(ip_address="172.20.0.5") for network in networks},
             ports=values.get("ports", {}),
         ),
-        mounts=[SimpleNamespace(target=target) for target in values.get("mounts", [])],
+        mounts=[
+            SimpleNamespace(type=values.get("mount_type", "volume"), destination=target)
+            for target in values.get("mounts", [])
+        ],
     )
 
 

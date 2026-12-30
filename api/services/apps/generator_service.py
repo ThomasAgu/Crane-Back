@@ -1,6 +1,7 @@
 ''' This module contains the functions to CRUD the docker-compose and prometheus yaml files'''
 import shutil
 import copy
+import re
 from pathlib import Path
 import yaml
 from api.config.proxy import get_config
@@ -180,6 +181,34 @@ def docker_compose_generator(app: App):
         "path": path,
         "yaml": yaml_obj
     }
+
+
+def replace_inherited_folders(app_name: str, containers):
+    ''' Compose gives a new container the mounts of the previous one, even folders of the host that the
+    app no longer declares. A volume with a name replaces them; from then on Compose keeps it '''
+    path = Path.cwd() / TEMP_FILES_PATH / app_name / "docker-compose.yml"
+    compose = yaml.safe_load(path.read_text(encoding="utf-8"))
+    changed = False
+    for container in containers:
+        name = (container.config.labels or {}).get("com.docker.compose.service")
+        service = compose["services"].get(name)
+        if not service:
+            continue
+        volumes = service.get("volumes", [])
+        declared = {volume.split(":")[1] for volume in volumes if ":" in volume}
+        declared.update(config["target"] for config in service.get("configs", []))
+        for mount in container.mounts or []:
+            if mount.type != "bind" or mount.destination in declared:
+                continue
+            volume_name = name + re.sub("[^a-zA-Z0-9]+", "-", mount.destination)
+            volumes = [volume for volume in volumes if volume != mount.destination]
+            volumes.append(f"{volume_name}:{mount.destination}")
+            declared.add(mount.destination)
+            compose.setdefault("volumes", {})[volume_name] = {}
+            service["volumes"] = volumes
+            changed = True
+    if changed:
+        write_yaml([compose], path)
 
 
 def docker_compose_remove(app_path_name: str):

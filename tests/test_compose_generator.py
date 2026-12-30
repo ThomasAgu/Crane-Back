@@ -1,4 +1,6 @@
 """Files generated for each app: Compose, scrape targets and alert rules."""
+from types import SimpleNamespace
+
 import pytest
 import yaml
 
@@ -91,6 +93,35 @@ def test_apps_cannot_read_the_environment_of_the_api():
     text = result["path"].read_text(encoding="utf-8")
     assert "$$" in text
     assert "$" not in text.replace("$$", "")
+
+
+def test_folders_of_the_previous_container_are_replaced():
+    def container(service, *mounts):
+        return SimpleNamespace(
+            config=SimpleNamespace(labels={"com.docker.compose.service": service}),
+            mounts=[SimpleNamespace(type=kind, destination=path) for kind, path in mounts],
+        )
+
+    path = generate({
+        "name": "web", "image": "nginx",
+        "volumes": [{"path": "/data"}, {"path": "/logs"}, {"path": "/srv/saved:/saved"}],
+        "startup_scripts": [{"name": "a.sh", "content": "$HOME"}],
+    })["path"]
+    before = path.read_text(encoding="utf-8")
+    generator_service.replace_inherited_folders("demo-7", [
+        container("traefik-proxy", ("bind", "/var/run/docker.sock")), container("removed", ("bind", "/data")),
+        container("web", ("volume", "/data"), ("bind", "/saved"), ("bind", "/app/a.sh")),
+    ])
+    assert path.read_text(encoding="utf-8") == before
+
+    inherited = container("web", ("bind", "/data"), ("volume", "/logs"), ("bind", "/var/lib/db"))
+    generator_service.replace_inherited_folders("demo-7", [inherited, inherited])
+    compose = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert compose["services"]["web"]["volumes"] == [
+        "/logs", "/srv/saved:/saved", "web-data:/data", "web-var-lib-db:/var/lib/db",
+    ]
+    assert compose["volumes"] == {"web-data": {}, "web-var-lib-db": {}}
+    assert compose["configs"]["web-script-0"]["content"] == "$$HOME"
 
 
 def test_full_service():

@@ -14,6 +14,7 @@ from api.services.apps.generator_service import (
     docker_compose_remove,
     prometheus_scrape_generator,
     prometheus_scrape_remove,
+    replace_inherited_folders,
 )
 from api.services.apps.startup_check import check_app_startup
 
@@ -23,6 +24,7 @@ logger = logging.getLogger("api-log")
 async def start(db: Session, app_id: str, user_id: int = None):
     ''' Start docker compose for app '''
     app = await get_app_with_docker(db, app_id, user_id)
+    replace_inherited_folders(app.name, app.docker.compose.ps(all=True))
     app.docker.compose.build()
     app.docker.compose.up(detach=True)
     startup_errors = await asyncio.to_thread(
@@ -48,6 +50,7 @@ async def start(db: Session, app_id: str, user_id: int = None):
 async def scale(db: Session, app_id: str, count: int, user_id: int = None):
     ''' Scale app services '''
     app = await get_app_with_docker(db, app_id, user_id)
+    replace_inherited_folders(app.name, app.docker.compose.ps(all=True))
     scales = {service.name: count for service in app.services}
     app.docker.compose.up(detach=True, scales=scales)
     if count > 0:

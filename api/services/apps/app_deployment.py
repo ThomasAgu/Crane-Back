@@ -24,6 +24,7 @@ from api.services.apps.generator_service import (
     docker_compose_remove,
     prometheus_scrape_generator,
     prometheus_scrape_remove,
+    replace_inherited_folders,
 )
 from api.services.apps.startup_check import check_app_startup
 
@@ -239,6 +240,7 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
         deployment.name = new_runtime_name
         compose = docker_compose_generator(deployment)
         docker = await get_docker_client(new_runtime_name)
+        replace_inherited_folders(new_runtime_name, docker.compose.ps(all=True))
         docker.compose.build()
         docker.compose.up(detach=True, remove_orphans=True)
         if app.current_scale and app.current_scale > 1:

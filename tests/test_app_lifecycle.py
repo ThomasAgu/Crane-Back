@@ -6,7 +6,7 @@ from api.services.apps import app_lifecycle
 class AppStartTests(unittest.IsolatedAsyncioTestCase):
     async def test_start_refreshes_prometheus_target_after_compose_start(self):
         db = object()
-        compose = SimpleNamespace(build=Mock(), up=Mock())
+        compose = SimpleNamespace(ps=Mock(), build=Mock(), up=Mock())
         app = SimpleNamespace(
             id=1,
             name="app1-1",
@@ -32,6 +32,7 @@ class AppStartTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch.object(app_lifecycle, "prometheus_scrape_generator") as update_scrape,
             patch.object(app_lifecycle, "trigger_prometheus_reload") as reload_prometheus,
+            patch.object(app_lifecycle, "replace_inherited_folders"),
             patch.object(app_lifecycle, "docker_compose_remove") as remove_compose,
             patch.object(app_lifecycle.AppCrud, "set_force_stop") as set_force_stop,
         ):
