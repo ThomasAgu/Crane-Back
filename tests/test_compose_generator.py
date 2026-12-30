@@ -1,4 +1,6 @@
 """Files generated for each app: Compose, scrape targets and alert rules."""
+from types import SimpleNamespace
+
 import pytest
 import yaml
 
@@ -59,6 +61,69 @@ def test_never_mounts_the_root_of_the_host(path, expected):
     assert result["yaml"][0]["services"]["db"].get("volumes") == expected
 
 
+@pytest.mark.parametrize("port,expected", [
+    ("80", "127.0.0.1::80"),
+    ("90-91", "127.0.0.1::90-91"),
+    ("8080:80", "127.0.0.1:8080:80"),
+    ("5353:53/udp", "127.0.0.1:5353:53/udp"),
+    ("0.0.0.0:8080:80", "127.0.0.1:8080:80"),
+    ("192.168.0.10::80", "127.0.0.1::80"),
+    ("[::]:8080:80", "127.0.0.1:8080:80"),
+])
+def test_ports_are_only_published_on_this_computer(port, expected):
+    services = generate({"name": "web", "image": "nginx", "ports": [port]})["yaml"][0]["services"]
+    assert services["web"]["ports"] == [expected]
+
+
+def test_traefik_is_local_and_has_no_dashboard():
+    proxy = generate({"name": "web", "image": "nginx"})["yaml"][0]["services"]["traefik-proxy"]
+    assert proxy["ports"] == ["127.0.0.1::80"]
+    assert not any(option.startswith("--api") for option in proxy["command"])
+    assert "--metrics.prometheus=true" in proxy["command"]
+
+
+def test_apps_cannot_read_the_environment_of_the_api():
+    secret = "${JWT_SECRET} $ADMIN_PASSWORD"
+    result = generate({
+        "name": "web", "image": secret, "command": secret, "ports": ["${PORT}:80"], "labels": [secret],
+        "volumes": [{"path": "${HOME}:/data"}], "environment": {"CLAVE": secret},
+        "resources": {"limits": {"memory": secret}},
+        "startup_scripts": [{"name": secret, "content": secret}],
+    })
+    text = result["path"].read_text(encoding="utf-8")
+    assert "$$" in text
+    assert "$" not in text.replace("$$", "")
+
+
+def test_folders_of_the_previous_container_are_replaced():
+    def container(service, *mounts):
+        return SimpleNamespace(
+            config=SimpleNamespace(labels={"com.docker.compose.service": service}),
+            mounts=[SimpleNamespace(type=kind, destination=path) for kind, path in mounts],
+        )
+
+    path = generate({
+        "name": "web", "image": "nginx",
+        "volumes": [{"path": "/data"}, {"path": "/logs"}, {"path": "/srv/saved:/saved"}],
+        "startup_scripts": [{"name": "a.sh", "content": "$HOME"}],
+    })["path"]
+    before = path.read_text(encoding="utf-8")
+    generator_service.replace_inherited_folders("demo-7", [
+        container("traefik-proxy", ("bind", "/var/run/docker.sock")), container("removed", ("bind", "/data")),
+        container("web", ("volume", "/data"), ("bind", "/saved"), ("bind", "/app/a.sh")),
+    ])
+    assert path.read_text(encoding="utf-8") == before
+
+    inherited = container("web", ("bind", "/data"), ("volume", "/logs"), ("bind", "/var/lib/db"))
+    generator_service.replace_inherited_folders("demo-7", [inherited, inherited])
+    compose = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert compose["services"]["web"]["volumes"] == [
+        "/logs", "/srv/saved:/saved", "web-data:/data", "web-var-lib-db:/var/lib/db",
+    ]
+    assert compose["volumes"] == {"web-data": {}, "web-var-lib-db": {}}
+    assert compose["configs"]["web-script-0"]["content"] == "$$HOME"
+
+
 def test_full_service():
     result = generate({
         "name": "api",
@@ -75,7 +140,7 @@ def test_full_service():
     compose = result["yaml"][0]
     service = compose["services"]["api"]
     assert service["command"] == "node index.js"
-    assert service["ports"] == ["8080:80", "9000"]
+    assert service["ports"] == ["127.0.0.1:8080:80", "127.0.0.1::9000"]
     assert service["volumes"] == ["datos:/data"]
     assert service["networks"] == ["red_interna", "crane-net"]
     assert service["labels"][0] == "equipo=a"

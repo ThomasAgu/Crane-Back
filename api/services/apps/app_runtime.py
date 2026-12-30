@@ -27,6 +27,10 @@ def read_app_container_logs(project_name, since=None):
     return "\n".join(logs)
 
 
+def has_containers(app_id: int):
+    return bool(docker.container.list(all=True, filters={"label": f"crane_app_id={app_id}"}))
+
+
 def get_app_runtime_access(project_name):
     containers = docker.container.list(all=True)
     app_containers = [
@@ -40,13 +44,8 @@ def get_app_runtime_access(project_name):
         ports = container.network_settings.ports or {}
         if container.name.startswith(f"{project_name}-traefik"):
             http_port = next(iter(ports.get("80/tcp", [])), None)
-            dashboard_port = next(iter(ports.get("8080/tcp", [])), None)
             traefik = {
                 "url": f"http://localhost:{http_port['HostPort']}/" if http_port else None,
-                "dashboard_url": (
-                    f"http://localhost:{dashboard_port['HostPort']}/dashboard/"
-                    if dashboard_port else None
-                ),
                 "ports": ports,
             }
             continue
@@ -63,15 +62,8 @@ def get_app_runtime_access(project_name):
                     "url": f"http://localhost:{published_port['HostPort']}/",
                 })
 
-    if traefik:
-        if traefik["url"]:
-            links.append({"name": "Traefik", "type": "traefik", "url": traefik["url"]})
-        if traefik["dashboard_url"]:
-            links.append({
-                "name": "Traefik dashboard",
-                "type": "traefik-dashboard",
-                "url": traefik["dashboard_url"],
-            })
+    if traefik and traefik["url"]:
+        links.append({"name": "Traefik", "type": "traefik", "url": traefik["url"]})
 
     return links, traefik
 
