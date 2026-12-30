@@ -1,0 +1,45 @@
+name: E2E
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      frontend_ref:
+        description: Rama de crane-front
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: crane-rest-api
+      - uses: actions/checkout@v4
+        with:
+          repository: ThomasAgu/crane-front
+          ref: ${{ inputs.frontend_ref || 'main' }}
+          path: crane-ui
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: End-to-end tests
+        working-directory: crane-ui
+        env:
+          CRANE_BACK_DIR: ${{ github.workspace }}/crane-rest-api
+          SKIP_SLOW: ${{ github.event_name == 'pull_request' && '--grep-invert=@slow' || '' }}
+        run: node e2e/stack.mjs run $SKIP_SLOW
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results
+          path: crane-ui/e2e/results
+          retention-days: 7
