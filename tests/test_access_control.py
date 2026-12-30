@@ -4,7 +4,8 @@ import json
 import pytest
 
 from api.db import models
-from api.db.crud import role_crud, user_crud
+from api.db.crud import permission_crud, role_crud, user_crud
+from conftest import ROLE_PERMISSIONS
 
 ALERT = {
     "alert": "Caida",
@@ -334,3 +335,28 @@ class TestGroups:
         assert call("DELETE", f"/tasks/{task['id']}", admin).status_code == 200
         assert call("DELETE", path, admin).status_code == 200
         assert db.query(models.Group).count() == db.query(models.Task).count() == 0
+
+
+def test_restarting_does_not_give_back_the_permissions_an_administrator_removed(db):
+    def granted(name):
+        role = role_crud.get_by_name(db, name)
+        return {(p.object, p.action) for p in role_crud.get_permissions_for_role(db, role.id)}
+
+    def remove(name, target, action):
+        permission = permission_crud.get_permission_by_object_action(db, target, action)
+        assert role_crud.delete_permission_from_role(db, role_crud.get_by_name(db, name).id, permission.id)
+
+    original = granted("USER")
+    remove("USER", "SCENARIO", "POST")
+    remove("ADMIN", "PERMISSIONS", "POST")
+    role_crud.delete(db, role_crud.get_by_name(db, "OPERATOR").id)
+
+    # The next version adds a permission to two roles.
+    new = {"object": "NUEVO", "action": "GET"}
+    declared = {**ROLE_PERMISSIONS, **{name: [*ROLE_PERMISSIONS[name], new] for name in ("USER", "PROFESSOR")}}
+    permission_crud.populate_roles_and_permissions(db, declared)
+
+    assert granted("USER") == original - {("SCENARIO", "POST")} | {("NUEVO", "GET")}
+    assert ("NUEVO", "GET") in granted("PROFESSOR")
+    assert ("PERMISSIONS", "POST") in granted("ADMIN")
+    assert granted("OPERATOR") == {(p["object"], p["action"]) for p in ROLE_PERMISSIONS["OPERATOR"]}
