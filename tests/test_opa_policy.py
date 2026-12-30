@@ -5,11 +5,14 @@ import shutil
 import socket
 import subprocess
 import time
+from contextlib import contextmanager
 
 import pytest
 import requests
+import yaml
 
 from api.clients import opa_client
+from api.db import models
 from api.db.crud import role_crud
 from api.db.schemas import RoleCreate
 from api.services.permissions import auth_service
@@ -25,14 +28,14 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture
-def opa_server(monkeypatch):
+@contextmanager
+def run_opa(*files):
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
     process = subprocess.Popen(
-        [OPA, "run", "--server", "--addr", f"127.0.0.1:{port}"],
+        [OPA, "run", "--server", "--addr", f"127.0.0.1:{port}", *files],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     try:
@@ -42,11 +45,17 @@ def opa_server(monkeypatch):
                 break
             except requests.ConnectionError:
                 time.sleep(0.1)
-        monkeypatch.setattr(opa_client, "OPA_SERVER_URL", url)
         yield url
     finally:
         process.terminate()
         process.wait(10)
+
+
+@pytest.fixture
+def opa_server(monkeypatch):
+    with run_opa() as url:
+        monkeypatch.setattr(opa_client, "OPA_SERVER_URL", url)
+        yield url
 
 
 def is_allowed(roles, action, name):
@@ -85,3 +94,28 @@ def test_permission_changes_apply_after_the_policy_is_rebuilt(db, opa_server):
     assert not is_allowed(["LECTOR"], permission.action, permission.object)
     policy_update_service.update_opa_policies_from_db(db)
     assert is_allowed(["LECTOR"], permission.action, permission.object)
+
+
+def test_restarting_opa_keeps_the_applied_permissions_and_the_alert_rules(db, opa_server, isolated_files, monkeypatch):
+    role = role_crud.create(db, RoleCreate(name="LECTOR"))
+    user = role_crud.get_by_name(db, "USER")
+    permission = role_crud.get_permissions_for_role(db, user.id)[0]
+    role_crud.assign_permission_to_role(db, role.id, permission.id)
+    db.query(models.RolePermission).filter_by(role_id=user.id, permission_id=permission.id).delete()
+    db.commit()
+    policy_update_service.update_opa_policies_from_db(db)
+
+    rules = REPOSITORY_ROOT / "api/files/rules"
+    compose = yaml.safe_load((rules / "docker-compose.yml").read_text(encoding="utf-8"))
+    command = compose["services"]["opa"]["command"]
+    files = [
+        file.replace("/applied", str(isolated_files / "api/files/rules/applied")).replace("/policy", str(rules / "policy"))
+        for file in command[command.index(":8181") + 1:]
+    ]
+    with run_opa(*files) as url:
+        monkeypatch.setattr(opa_client, "OPA_SERVER_URL", url)
+        assert is_allowed(["LECTOR"], permission.action, permission.object)
+        assert not is_allowed(["USER"], permission.action, permission.object)
+        assert opa_client.get_opa_raw_data("alert_rules")["result"]["service_down"]["firing"] == "start_app"
+        assert policy_update_service.update_opa_policies_from_db(db) is True
+        assert is_allowed(["LECTOR"], permission.action, permission.object)

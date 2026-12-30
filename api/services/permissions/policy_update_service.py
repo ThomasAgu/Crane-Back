@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from api.clients.opa_client import update_policies_file
-from api.config.constants import OPA_RBAC_CONFIG_FILE, OPA_RBAC_CONFIG_NAME
+from api.config.constants import OPA_APPLIED_RBAC_FILE, OPA_RBAC_CONFIG_FILE, OPA_RBAC_CONFIG_NAME
 from api.services.permissions.rbac_policy_service import (
     build_dynamic_rego,
     parse_role_permissions_from_rego,
@@ -17,13 +17,18 @@ def update_opa_policies_from_db(db):
     1. Build dynamic Rego from DB
     2. Generate temp file
     3. Update OPA policies
+    4. Save them for the next time OPA starts
     """
     rego = build_dynamic_rego(db)
     path = write_rego_file(rego)
     print("Archivo generado:", path)
 
     try:
-        return update_policies_file(OPA_RBAC_CONFIG_NAME, path, force=True)
+        updated = update_policies_file(OPA_RBAC_CONFIG_NAME, path, force=True)
+        applied = Path(OPA_APPLIED_RBAC_FILE)
+        applied.parent.mkdir(parents=True, exist_ok=True)
+        applied.write_text(rego, encoding="utf-8")
+        return updated
     finally:
         Path(path).unlink(missing_ok=True)
 

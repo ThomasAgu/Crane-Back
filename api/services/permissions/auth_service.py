@@ -12,7 +12,7 @@ from api.config.constants import (
     JWT_ALGORITHM,
     JWT_EXPIRATION_TIME_MINUTES,
     JWT_SECRET,
-    OPA_RBAC_CONFIG_NAME,
+    OPA_RBAC_PACKAGE,
     OPA_RBAC_RULE_NAME,
 )
 from api.db.crud.role_crud import get_roles_by_user
@@ -52,15 +52,11 @@ async def verify_permissions(roles: list, route: str, method: str):
     route = route.split("/api")[1]
     route = route.split("/")[2]
     input_data = {
-        "input": {
-            "roles": roles,
-            "action": method,
-            "object": route.upper()
-        }
+        "roles": roles,
+        "action": method,
+        "object": route.upper()
     }
-    #OPA_RBAC_CONFIG_NAME Cambia si lo actualizamos
-    print("Verificando permisos con política:", OPA_RBAC_CONFIG_NAME)
-    return check_policy(OPA_RBAC_CONFIG_NAME, OPA_RBAC_RULE_NAME, input_data).get("result")
+    return check_policy(OPA_RBAC_PACKAGE, OPA_RBAC_RULE_NAME, input_data).get("result")
 
 
 def get_active_user_roles(db: Session, db_user):

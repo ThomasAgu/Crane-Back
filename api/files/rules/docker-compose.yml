@@ -5,10 +5,13 @@ services:
     restart: always
     volumes:
       - ./policy:/policy:ro
+      - ./applied:/applied:ro
     command:
       - "run"
       - "--server"
       - "--log-level=debug"
       - "--addr"
       - ":8181"
-      - "/policy"
+      # What the API applied last, so that restarting OPA does not bring back the original permissions
+      - "/applied"
+      - "alert_rules:/policy/alert.json"

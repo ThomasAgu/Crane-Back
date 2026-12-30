@@ -135,8 +135,7 @@ def auth(db):
 @pytest.fixture
 def policy(db, monkeypatch):
     """Stand-in for the OPA server that answers from the permissions in the database."""
-    def check(_policy_name, _rule_name, input_data):
-        request = input_data["input"]
+    def check(_package, _rule_name, request):
         with database.SessionLocal() as session:
             allowed = (
                 session.query(models.Permission.id)

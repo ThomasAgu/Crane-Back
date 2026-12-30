@@ -131,6 +131,7 @@ dmypy.json
 # CRANE runtime data
 sql_app.db*
 api/files/temp/
+api/files/rules/applied/*.rego
 api/files/monitoring/rules/app_*.yml
 api/files/monitoring/rules/custom_alerts.yml
 api/files/monitoring/prometheus/scrape/*.yml
