@@ -26,9 +26,13 @@ def get_permission_by_object_action(db: Session, object: str, action: str):
 def populate_roles_and_permissions(db: Session, role_permissions: dict):
     """
     Add roles and permissions declared in Rego without removing database entries.
+    A permission that an administrator took from a role is not given back: only new roles and new
+    permissions are assigned. ADMIN always gets its own, so that nobody loses the administration.
     """
+    known_permissions = {(permission.object, permission.action) for permission in db.query(models.Permission)}
     for role_name, permissions in role_permissions.items():
         role = get_by_name(db, role_name)
+        restore = role_name == "ADMIN" or role is None or not role.built_in
         if role is None:
             role = create_role(db, schemas.RoleCreate(name=role_name, built_in=True))
         elif not role.built_in:
@@ -50,5 +54,5 @@ def populate_roles_and_permissions(db: Session, role_permissions: dict):
                     schemas.Permission(object=obj, action=action, description=description)
                 )
 
-            # Assign role-permission
-            assign_permission_to_role(db, role.id, permission.id)
+            if restore or (obj, action) not in known_permissions:
+                assign_permission_to_role(db, role.id, permission.id)
