@@ -51,9 +51,14 @@ async def get_app(app_id: str, db_user=Depends(verify_jwt), db: Session = Depend
 @appRouter.delete("/{app_id}", tags=["Apps"], description="Delete an app")
 async def delete(app_id: str, db_user=Depends(verify_jwt), db: Session = Depends(get_db)):
     appInRepo = await RepositoryItemService.get_repository_item_by_app_approved(db, app_id, db_user.id)
-    print(appInRepo)
     if appInRepo:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="App is in a repository item, cannot be deleted")
+        detail = (
+            "La aplicación está publicada en el repositorio. Eliminala del repositorio antes de borrarla."
+            if appInRepo.state == "approved" else
+            "La aplicación está esperando que la aprueben en el repositorio. "
+            "Vas a poder borrarla si la rechazan o, si la aprueban, después de eliminarla del repositorio."
+        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
     app = await AppLifecycle.delete(db, app_id, db_user.id)
     return app

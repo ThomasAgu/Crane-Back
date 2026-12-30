@@ -1,4 +1,5 @@
 ''' Checks on an app before it can create database or Docker state. '''
+import posixpath
 import re
 
 from fastapi import HTTPException
@@ -9,6 +10,24 @@ from api.schemas.app import App
 SERVICE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 CONTAINER_PATH_PATTERN = re.compile(r"^/(?:[a-zA-Z0-9._-]+/)*[a-zA-Z0-9._-]+$")
 ALLOWED_RESTART_POLICIES = {"unless-stopped", "always", "on-failure", "no"}
+
+
+def _is_root(path: str):
+    return path.startswith("/") and not posixpath.normpath(path).strip("/")
+
+
+def mounts_host_path(path: str):
+    ''' Whether a volume names something outside the app. The root of the host does not count
+    because it is never mounted: old versions of the laboratory wrote it in every volume '''
+    source, separator, _ = path.partition(":")
+    return bool(separator) and not _is_root(source)
+
+
+def own_volume(path: str):
+    ''' The container path of a volume, which Compose mounts from a volume of the app '''
+    return next((
+        part for part in reversed(path.split(":")) if part.startswith("/") and not _is_root(part)
+    ), None)
 
 
 def validate_app_configuration(app: App):
@@ -40,6 +59,11 @@ def validate_app_configuration(app: App):
             container_path = parts[-1]
             if len(parts) > 2 or not CONTAINER_PATH_PATTERN.fullmatch(container_path):
                 errors.append(f"El volumen del servicio '{label}' debe apuntar a una ruta de contenedor válida.")
+            elif mounts_host_path(path):
+                errors.append(
+                    f"El volumen '{path}' del servicio '{label}' no está permitido: las aplicaciones no pueden "
+                    f"usar carpetas de la computadora. Escribí solo la ruta del contenedor: '{container_path}'."
+                )
 
         network_names = set()
         for network in service.networks or []:

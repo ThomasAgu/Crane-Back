@@ -1,5 +1,6 @@
 ''' Operations on apps that are already deployed. '''
 import asyncio
+import logging
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -8,13 +9,15 @@ from starlette import status
 import api.db.crud.app_crud as AppCrud
 from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
 from api.services.apps.app_queries import get_app_with_docker, get_apps_with_docker
-from api.services.apps.app_runtime import get_router_dir
+from api.services.apps.app_runtime import get_router_dir, has_containers
 from api.services.apps.generator_service import (
     docker_compose_remove,
     prometheus_scrape_generator,
     prometheus_scrape_remove,
 )
 from api.services.apps.startup_check import check_app_startup
+
+logger = logging.getLogger("api-log")
 
 
 async def start(db: Session, app_id: str, user_id: int = None):
@@ -69,13 +72,34 @@ async def stop(db: Session, app_id: str, user_id: int):
     return {"message": f"App {app.name} stopped"}
 
 
+def _remove_containers(app):
+    ''' Remove the containers of an app. An app that never started can have a Compose file that
+    Docker rejects, which is not a problem when there is nothing to remove '''
+    try:
+        app.docker.compose.down()
+    except Exception as exc:
+        logger.exception("Could not remove the containers of app %s", app.id)
+        try:
+            remaining = has_containers(app.id)
+        except Exception:
+            remaining = True
+        if remaining:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=(
+                    "No se pudieron eliminar los contenedores, así que la aplicación no se borró. "
+                    "Comprobá que Docker esté funcionando y volvé a intentar."
+                ),
+            ) from exc
+
+
 async def delete(db: Session, app_id: int, user_id: int):
     """Delete app on db and docker compose."""
     try:
         app = await get_app_with_docker(db, app_id, user_id)
+        await asyncio.to_thread(_remove_containers, app)
         deleted_app = AppCrud.delete_physical(db, app.id, user_id)
 
-        app.docker.compose.down()
         docker_compose_remove(app.name)
         prometheus_scrape_remove(app.name)
         await sync_alerts_to_prometheus(db)

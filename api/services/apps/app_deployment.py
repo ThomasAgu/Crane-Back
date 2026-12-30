@@ -18,7 +18,7 @@ from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheu
 from api.services.apps.app_lifecycle import scale
 from api.services.apps.app_queries import decode_app_environment, get_operation_feedback
 from api.services.apps.app_runtime import get_router_dir
-from api.services.apps.app_validation import validate_app_configuration
+from api.services.apps.app_validation import mounts_host_path, own_volume, validate_app_configuration
 from api.services.apps.generator_service import (
     docker_compose_generator,
     docker_compose_remove,
@@ -142,8 +142,15 @@ def _without_values(environment):
     return dict.fromkeys(environment or {}, "")
 
 
+def _without_host_paths(volumes):
+    return [
+        {**volume, "path": own_volume(volume["path"]) or ""} if mounts_host_path(volume["path"]) else volume
+        for volume in volumes or []
+    ]
+
+
 async def copy(db: Session, app_id: int, user_id: int):
-    ''' Duplicate an app for a user, without the environment values of another owner '''
+    ''' Duplicate an app for a user, without the environment values of another owner or folders of the host '''
     # Retrieve the app to be copied
     app = AppCrud.get_by_id(db, app_id)
     if not app:
@@ -151,6 +158,8 @@ async def copy(db: Session, app_id: int, user_id: int):
 
     services = json.loads(app.services or "[]")
     environment = json.loads(app.environment or "{}")
+    for service in services:
+        service["volumes"] = _without_host_paths(service.get("volumes"))
     if app.user_id != user_id:
         environment = _without_values(environment)
         for service in services:

@@ -7,7 +7,6 @@ def get_config(app_name: str):
         "name": "traefik-proxy",
         "image": "traefik:latest",
         "command": [
-            "--api.insecure=true",
             "--providers.docker=true",
             "--accesslog=true",
             "--accesslog.format=json",
@@ -18,15 +17,11 @@ def get_config(app_name: str):
             "Label(`a.label.name`, `" + app_name + "`)",
             "--providers.docker.watch=true",
         ],
-        "ports": ["0:80", "0:8080"],
-        "expose": ["8080"],
+        "ports": ["127.0.0.1::80"],
         "volumes": ["/var/run/docker.sock:/var/run/docker.sock"],
         "networks": ["crane-net", "prometheus-net"],
         "labels": {
             "traefik.enable": "true",
-            "traefik.http.routers.traefik.rule": "Host(`traefik." + app_name + ".local`)",
-            "traefik.http.routers.traefik.entrypoints": "web",
-            "traefik.http.routers.traefik.middlewares": "traefik-auth",
         }
     }
 

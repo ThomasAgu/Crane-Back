@@ -55,6 +55,17 @@ El primer inicio descarga las imágenes y compila el frontend. Después abre
 Los puertos solo aceptan conexiones desde tu computadora. La API monta el socket
 de Docker y puede controlar el daemon: no la expongas a Internet.
 
+#### Límites de las aplicaciones desplegadas
+
+- Sus puertos y los de su Traefik se publican en `127.0.0.1`, aunque la aplicación pida otra dirección.
+- El panel de Traefik está desactivado.
+- Los volúmenes son propios de cada aplicación: se escribe solo la ruta del contenedor, como `/data`. No se
+  pueden montar carpetas de la computadora ni el socket de Docker.
+- `${NOMBRE}` se pasa como texto: Compose no lo reemplaza por las variables de la API.
+
+Las aplicaciones creadas antes de estos límites toman los puertos nuevos al detenerlas e iniciarlas;
+reiniciarlas no alcanza. Si montaban una carpeta de la computadora, la conservan hasta que las edites.
+
 #### Usar la versión de Vercel
 
 https://crane-beige.vercel.app usa el backend que corre en tu computadora. Inicia

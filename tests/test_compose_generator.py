@@ -59,6 +59,40 @@ def test_never_mounts_the_root_of_the_host(path, expected):
     assert result["yaml"][0]["services"]["db"].get("volumes") == expected
 
 
+@pytest.mark.parametrize("port,expected", [
+    ("80", "127.0.0.1::80"),
+    ("90-91", "127.0.0.1::90-91"),
+    ("8080:80", "127.0.0.1:8080:80"),
+    ("5353:53/udp", "127.0.0.1:5353:53/udp"),
+    ("0.0.0.0:8080:80", "127.0.0.1:8080:80"),
+    ("192.168.0.10::80", "127.0.0.1::80"),
+    ("[::]:8080:80", "127.0.0.1:8080:80"),
+])
+def test_ports_are_only_published_on_this_computer(port, expected):
+    services = generate({"name": "web", "image": "nginx", "ports": [port]})["yaml"][0]["services"]
+    assert services["web"]["ports"] == [expected]
+
+
+def test_traefik_is_local_and_has_no_dashboard():
+    proxy = generate({"name": "web", "image": "nginx"})["yaml"][0]["services"]["traefik-proxy"]
+    assert proxy["ports"] == ["127.0.0.1::80"]
+    assert not any(option.startswith("--api") for option in proxy["command"])
+    assert "--metrics.prometheus=true" in proxy["command"]
+
+
+def test_apps_cannot_read_the_environment_of_the_api():
+    secret = "${JWT_SECRET} $ADMIN_PASSWORD"
+    result = generate({
+        "name": "web", "image": secret, "command": secret, "ports": ["${PORT}:80"], "labels": [secret],
+        "volumes": [{"path": "${HOME}:/data"}], "environment": {"CLAVE": secret},
+        "resources": {"limits": {"memory": secret}},
+        "startup_scripts": [{"name": secret, "content": secret}],
+    })
+    text = result["path"].read_text(encoding="utf-8")
+    assert "$$" in text
+    assert "$" not in text.replace("$$", "")
+
+
 def test_full_service():
     result = generate({
         "name": "api",
@@ -75,7 +109,7 @@ def test_full_service():
     compose = result["yaml"][0]
     service = compose["services"]["api"]
     assert service["command"] == "node index.js"
-    assert service["ports"] == ["8080:80", "9000"]
+    assert service["ports"] == ["127.0.0.1:8080:80", "127.0.0.1::9000"]
     assert service["volumes"] == ["datos:/data"]
     assert service["networks"] == ["red_interna", "crane-net"]
     assert service["labels"][0] == "equipo=a"

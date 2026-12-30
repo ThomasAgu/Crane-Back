@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from api.db import models
 from api.schemas.app import App
 from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus
-from api.services.apps import app_deployment, app_lifecycle, app_queries, app_runtime, startup_check
+from api.services.apps import app_deployment, app_lifecycle, app_queries, app_runtime, app_validation, startup_check
 ALERT = {
     "alert": "Caida", "expr": "up == 0", "for_time": "1m",
     "severity": "critical", "summary": "s", "description": "d",
@@ -39,7 +39,7 @@ def container(name, service, **values):
 def proxy(**values):
     return container(values.pop("name", "demo-1-traefik-proxy-1"), "traefik-proxy", **{
         "networks": ["demo_crane-net", "crane-prometheus-net"],
-        "ports": {"80/tcp": [{"HostPort": "50080"}], "8080/tcp": [{"HostPort": "50081"}]},
+        "ports": {"80/tcp": [{"HostPort": "50080"}]},
         "mounts": ["/var/run/docker.sock"],
         **values,
     })
@@ -139,8 +139,8 @@ class TestStartupCheck:
         ({"health": "starting"}, "healthcheck is starting"),
         ({"health": "unhealthy"}, "healthcheck status is 'unhealthy'"),
         ({"networks": ["demo_crane-net"]}, "to network 'prometheus-net'"),
-        ({"ports": {"80/tcp": [{"HostPort": "1"}]}}, "missing port 8080"),
-        ({"ports": {"80/tcp": None, "8080/tcp": [{"HostPort": "1"}]}}, "does not publish port 80"),
+        ({"ports": {}}, "missing port 80"),
+        ({"ports": {"80/tcp": None}}, "does not publish port 80"),
         ({"mounts": []}, "missing the Docker socket"),
     ])
     def test_proxy_problems(self, docker, values, message):
@@ -187,6 +187,27 @@ class TestValidation:
         assert message in error.value.detail
         assert db.query(models.App).count() == 0
         docker.compose.up.assert_not_called()
+
+
+    @pytest.mark.parametrize("path", [
+        "/srv/datos:/data", "../../../../..:/data", "~:/data", "$HOME:/data", "datos:/data", ":/data",
+        "/var/run/docker.sock:/var/run/docker.sock",
+    ])
+    def test_apps_cannot_mount_the_computer(self, db, user, docker, path):
+        data = app_data(services=[{"name": "web", "image": "nginx", "volumes": [{"path": path}]}])
+        for template in (False, True):
+            data.is_template = template
+            with pytest.raises(HTTPException) as error:
+                run(app_deployment.create(db, data, user.id))
+            assert error.value.status_code == 422
+            assert f"'{path}'" in error.value.detail
+        assert db.query(models.App).count() == 0
+
+    @pytest.mark.parametrize("path", ["/data", "/:/data"])
+    def test_apps_can_have_their_own_volumes(self, path):
+        app_validation.validate_app_configuration(
+            app_data(services=[{"name": "web", "image": "nginx", "volumes": [{"path": path}]}])
+        )
 
 
 class TestCreate:
@@ -403,9 +424,34 @@ class TestOperations:
             run(app_lifecycle.delete(db, app.id, make_user("otro").id))
         assert error.value.status_code == 404
         docker.compose.down.side_effect = RuntimeError("sin docker")
-        with pytest.raises(HTTPException) as error:
-            run(app_lifecycle.delete(db, app.id, user.id))
-        assert error.value.status_code == 500
+        for containers in ({"return_value": [web()]}, {"side_effect": RuntimeError("sin docker")}):
+            app_runtime.docker.container.list.configure_mock(**containers)
+            with pytest.raises(HTTPException) as error:
+                run(app_lifecycle.delete(db, app.id, user.id))
+            assert error.value.status_code == 500
+            assert "la aplicación no se borró" in error.value.detail
+        assert db.query(models.App).count() == 1
+
+    def test_delete_an_app_that_never_started(self, db, user, app, docker):
+        docker.compose.down.side_effect = RuntimeError("invalid compose project")
+        app_id = app.id
+        run(app_lifecycle.delete(db, app_id, user.id))
+        app_runtime.docker.container.list.assert_called_once_with(
+            all=True, filters={"label": f"crane_app_id={app_id}"}
+        )
+        assert db.query(models.App).count() == 0
+
+    def test_saved_apps_keep_their_folders_but_copies_do_not(self, db, user, make_app, docker):
+        volumes = [{"path": "/srv/datos:/data"}, {"path": "/logs"}]
+        app = make_app(user, services=[{"name": "web", "image": "nginx", "volumes": volumes}])
+        docker.compose.ps.return_value = [web(mounts=["/data", "/logs"]), proxy()]
+        run(app_lifecycle.start(db, app.id, user.id))
+        docker.compose.up.assert_called_once_with(detach=True)
+        db.expire_all()
+        copied = run(app_deployment.copy(db, app.id, user.id))
+        assert json.loads(copied.services)[0]["volumes"] == [{"path": "/data"}, {"path": "/logs"}]
+        db.refresh(app)
+        assert json.loads(app.services)[0]["volumes"] == volumes
 
     def test_copy(self, db, app, make_user, docker):
         db.add(models.CustomAlert(app_id=app.id, **ALERT))
@@ -444,7 +490,7 @@ class TestOperations:
         [listed] = run(app_queries.get_apps_with_docker(db, user.id))
         assert (listed.status, listed.ip) == ("Running", "172.20.0.5")
         assert {link["url"] for link in listed.host_links} == {
-            "http://localhost:8080/", "http://localhost:50080/", "http://localhost:50081/dashboard/",
+            "http://localhost:8080/", "http://localhost:50080/",
         }
         detail = run(app_queries.get_app_by_id(db, app.id, user.id))
         assert detail.traefik["url"] == "http://localhost:50080/"
@@ -513,11 +559,17 @@ class TestHttp:
         assert response.status_code == 422
         assert "is exited" in response.json()["detail"]
 
-    def test_published_apps_cannot_be_deleted(self, db, user, make_app, auth, call, docker):
+    @pytest.mark.parametrize("state,reason", [
+        ("approved", "está publicada en el repositorio"), ("pending", "está esperando que la aprueben"),
+    ])
+    def test_published_apps_cannot_be_deleted(self, db, user, make_app, auth, call, docker, state, reason):
         app = make_app(user)
-        db.add(models.RepositoryItem(name="demo", app_id=app.id, user_id=user.id))
+        db.add(models.RepositoryItem(name="demo", app_id=app.id, user_id=user.id, state=state))
         db.commit()
-        assert call("DELETE", f"/apps/{app.id}", auth(user)).status_code == 400
+        response = call("DELETE", f"/apps/{app.id}", auth(user))
+        assert response.status_code == 400
+        assert reason in response.json()["detail"]
+        docker.compose.down.assert_not_called()
 
     def test_admin_without_the_user_role_cannot_deploy(self, make_user, auth, call, docker):
         body = {"name": "demo", "services": [{"name": "web", "image": "nginx"}]}

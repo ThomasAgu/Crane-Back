@@ -206,7 +206,7 @@ def check_app_startup(docker_client, app):
                 actual_targets = {
                     _normalized_port_spec(port) for port in actual_ports
                 }
-                for port in {"80", "8080"}:
+                for port in {"80"}:
                     if f"{port}/tcp" not in actual_targets:
                         errors.append(
                             f"Proxy container '{container.name}' is missing port {port}."
