@@ -1,10 +1,21 @@
 ''' Checks that the containers of an app started with the declared configuration. '''
 import time
+from datetime import datetime, timezone
 
 from api.services.apps.app_problems import stopped_service
 from api.services.apps.app_validation import service_network_names
 
 STARTUP_CHECK_TIMEOUT_SECONDS = 30
+STABLE_AFTER_SECONDS = 3
+
+
+def _just_started(state):
+    ''' A container that fails at once also looks as running for a moment, every time Docker restarts it '''
+    started_at = getattr(state, "started_at", None)
+    if not started_at:
+        return False
+    # Negative if the clocks of Docker and the API differ
+    return 0 <= (datetime.now(timezone.utc) - started_at).total_seconds() < STABLE_AFTER_SECONDS
 
 
 def _matches_compose_network(expected_name, actual_names):
@@ -102,6 +113,10 @@ def check_app_startup(docker_client, app):
                 if state_name != "running":
                     errors.append(stopped_service(container, service.name, state_name))
                     waiting = waiting or state_name in {"created", "restarting"}
+                    continue
+                if _just_started(state):
+                    errors.append(stopped_service(container, service.name, "se reinicia"))
+                    waiting = True
                     continue
                 if health == "starting":
                     errors.append(f"Container '{container.name}' healthcheck is starting.")

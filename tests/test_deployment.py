@@ -1,6 +1,8 @@
 """App life cycle against a simulated Docker, including what is left behind after a failure."""
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -22,6 +24,7 @@ def container(name, service, **values):
     state = SimpleNamespace(
         status=values.get("status", "running"),
         health=SimpleNamespace(status=values["health"]) if "health" in values else None,
+        started_at=values.get("started_at"),
     )
     networks = values.get("networks", ["demo_crane-net"])
     return SimpleNamespace(
@@ -162,6 +165,15 @@ class TestStartupCheck:
         docker.compose.ps.side_effect = [[], [web(status="created"), proxy()], [web(), proxy()]]
         assert startup_check.check_app_startup(docker, app_data()) == []
         assert sleep.call_count == 2
+
+    def test_a_container_has_to_stay_running(self, docker, monkeypatch):
+        now = datetime.now(timezone.utc)
+        assert "se reinicia" in self.check(docker, [web(started_at=now), proxy()])
+        assert self.check(docker, [web(started_at=now - timedelta(seconds=10)), proxy()]) == ""
+        monkeypatch.setattr(startup_check, "STARTUP_CHECK_TIMEOUT_SECONDS", 30)
+        monkeypatch.setattr(startup_check, "STABLE_AFTER_SECONDS", 0.05)
+        monkeypatch.setattr(startup_check.time, "sleep", Mock(side_effect=lambda _seconds: Event().wait(0.1)))
+        assert self.check(docker, [web(started_at=now), proxy()]) == ""
 
     def test_containers_without_labels_are_matched_by_name(self, docker):
         unlabelled = container("demo-1-web-1", None)
