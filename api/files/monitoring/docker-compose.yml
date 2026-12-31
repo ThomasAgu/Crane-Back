@@ -1,6 +1,5 @@
 volumes:
   prometheus_data: {}
-  alertmanager_data: {}
 
 networks:
   prometheus-net:
@@ -28,8 +27,6 @@ services:
     networks:
       - default
       - prometheus-net
-    links:
-      - alertmanager:alertmanager
     depends_on:
       - docker-metrics-exporter
   docker-metrics-exporter:
@@ -49,18 +46,3 @@ services:
     restart: always
     networks:
       - default
-  alertmanager:
-    image: prom/alertmanager:latest
-    container_name: alertmanager
-    restart: always
-    ports:
-      - "127.0.0.1:9093:9093"
-    volumes:
-      - "./alertmanager/:/config"
-      - "alertmanager_data:/data"
-    command: --config.file=/config/${ALERTMANAGER_CONFIG:-alertmanager.yml}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    networks:
-      - default
-      - prometheus-net
