@@ -1,6 +1,8 @@
 """App life cycle against a simulated Docker, including what is left behind after a failure."""
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -22,6 +24,7 @@ def container(name, service, **values):
     state = SimpleNamespace(
         status=values.get("status", "running"),
         health=SimpleNamespace(status=values["health"]) if "health" in values else None,
+        started_at=values.get("started_at"),
     )
     networks = values.get("networks", ["demo_crane-net"])
     return SimpleNamespace(
@@ -122,7 +125,7 @@ class TestStartupCheck:
         ) == ""
 
     @pytest.mark.parametrize("values,message", [
-        ({"status": "exited"}, "is exited"),
+        ({"status": "exited"}, "(exited)"),
         ({"health": "starting"}, "healthcheck is starting"),
         ({"health": "unhealthy"}, "healthcheck status is 'unhealthy'"),
         ({"networks": []}, "not connected to network 'crane-net'"),
@@ -153,7 +156,7 @@ class TestStartupCheck:
         errors = self.check(docker, [])
         assert "'web' has 0 container(s); expected 1" in errors
         assert "proxy container was not found" in errors
-        assert "did not become ready within 0 seconds" in errors
+        assert "no terminó de iniciar en 0 segundos" in errors
 
     def test_waits_until_the_containers_are_ready(self, docker, monkeypatch):
         sleep = Mock()
@@ -162,6 +165,15 @@ class TestStartupCheck:
         docker.compose.ps.side_effect = [[], [web(status="created"), proxy()], [web(), proxy()]]
         assert startup_check.check_app_startup(docker, app_data()) == []
         assert sleep.call_count == 2
+
+    def test_a_container_has_to_stay_running(self, docker, monkeypatch):
+        now = datetime.now(timezone.utc)
+        assert "se reinicia" in self.check(docker, [web(started_at=now), proxy()])
+        assert self.check(docker, [web(started_at=now - timedelta(seconds=10)), proxy()]) == ""
+        monkeypatch.setattr(startup_check, "STARTUP_CHECK_TIMEOUT_SECONDS", 30)
+        monkeypatch.setattr(startup_check, "STABLE_AFTER_SECONDS", 0.05)
+        monkeypatch.setattr(startup_check.time, "sleep", Mock(side_effect=lambda _seconds: Event().wait(0.1)))
+        assert self.check(docker, [web(started_at=now), proxy()]) == ""
 
     def test_containers_without_labels_are_matched_by_name(self, docker):
         unlabelled = container("demo-1-web-1", None)
@@ -179,6 +191,7 @@ class TestValidation:
         ({"services": [{"name": "a", "image": "x", "volumes": [{"path": "a:b"}]}]}, "ruta de contenedor"),
         ({"services": [{"name": "a", "image": "x", "networks": [{"name": "a b"}]}]}, "nombre inválido"),
         ({"services": [{"name": "a", "image": "x", "networks": [{"name": "r"}] * 2}]}, "está repetida"),
+        ({"services": [{"name": "a", "image": "x", "networks": [{"name": "prometheus-net"}]}]}, "es de CRANE"),
         ({"services": [{"name": "a", "image": "x", "ports": ["8080:80"]}], "current_scale": 2, "max_scale": 2}, "puerto fijo 8080"),
         ({"min_scale": 2, "current_scale": 1, "max_scale": 3}, "mínima no puede ser mayor que la escala actual"),
         ({"current_scale": 3, "max_scale": 2}, "actual no puede ser mayor"),
@@ -228,7 +241,7 @@ class TestCreate:
         app = run(app_deployment.create(db, app_data(alerts=[ALERT]), user.id))
         name = f"demo-{app.id}"
         docker.compose.build.assert_called_once_with()
-        docker.compose.up.assert_called_once_with(detach=True)
+        docker.compose.up.assert_called_once_with(detach=True, quiet=True)
         docker.compose.down.assert_not_called()
         assert docker.projects == [name]
         assert scraped_jobs(isolated_files) == {name: ["172.20.0.5:8080"]}
@@ -241,7 +254,7 @@ class TestCreate:
     def test_starts_the_requested_replicas(self, db, user, docker):
         docker.compose.ps.return_value = [web(), web(), proxy()]
         run(app_deployment.create(db, app_data(current_scale=2, max_scale=2), user.id))
-        docker.compose.up.assert_called_with(detach=True, scales={"web": 2})
+        docker.compose.up.assert_called_with(detach=True, quiet=True, scales={"web": 2})
 
     def test_templates_are_saved_without_deploying(self, db, user, docker):
         app = run(app_deployment.create(db, app_data(is_template=True, alerts=[ALERT]), user.id))
@@ -268,7 +281,7 @@ class TestCreate:
         with pytest.raises(HTTPException) as error:
             run(app_deployment.create(db, app_data(), user.id))
         assert error.value.status_code == 422
-        expected = "is exited" if step == "check" else f"falló {step}"
+        expected = "(exited)" if step == "check" else f"falló {step}"
         assert expected in error.value.detail
         if containers_removed:
             docker.compose.down.assert_called_once_with(volumes=True)
@@ -304,7 +317,7 @@ class TestUpdate:
         result = self.update(db, app, user, data)
         assert result["message"] == "App demo updated"
         assert result["operation_feedback"][0]["status"] == "success"
-        docker.compose.up.assert_called_once_with(detach=True, remove_orphans=True)
+        docker.compose.up.assert_called_once_with(detach=True, quiet=True, remove_orphans=True)
         db.refresh(app)
         assert json.loads(app.services)[0]["image"] == "nginx:2"
         assert json.loads(app.environment) == {"MODO": "x"}
@@ -319,7 +332,7 @@ class TestUpdate:
     def test_scales_to_the_requested_replicas(self, db, user, app, docker):
         docker.compose.ps.return_value = [web(), web(), proxy()]
         self.update(db, app, user, app_data(current_scale=2, max_scale=2))
-        docker.compose.up.assert_called_with(detach=True, remove_orphans=True, scales={"web": 2})
+        docker.compose.up.assert_called_with(detach=True, quiet=True, remove_orphans=True, scales={"web": 2})
 
     def test_becoming_a_template_stops_the_app(self, db, user, app, docker, isolated_files):
         self.update(db, app, user, app_data(is_template=True))
@@ -366,7 +379,7 @@ class TestUpdate:
         docker.compose.ps.return_value = [web(status="exited"), proxy()]
         with pytest.raises(HTTPException) as error:
             self.update(db, app, user, app_data())
-        assert "is exited" in error.value.detail
+        assert "(exited)" in error.value.detail
 
 
 class TestOperations:
@@ -376,21 +389,21 @@ class TestOperations:
 
     def test_start(self, db, user, app, docker, isolated_files):
         run(app_lifecycle.start(db, app.id, user.id))
-        docker.compose.up.assert_called_once_with(detach=True)
+        docker.compose.up.assert_called_once_with(detach=True, quiet=True)
         assert set(scraped_jobs(isolated_files)) == {f"demo-{app.id}"}
 
     def test_starts_every_replica(self, db, user, make_app, docker):
         app = make_app(user, services=[{"name": "web", "image": "nginx"}], current_scale=2, max_scale=3)
         docker.compose.ps.return_value = [web(), web(), proxy()]
         run(app_lifecycle.start(db, app.id, user.id))
-        docker.compose.up.assert_called_once_with(detach=True, scales={"web": 2})
+        docker.compose.up.assert_called_once_with(detach=True, quiet=True, scales={"web": 2})
 
     def test_start_corrects_replicas_that_never_existed(self, db, user, make_app, docker):
         services = [{"name": "web", "image": "nginx", "ports": ["8080:80"]}]
         app = make_app(user, services=services, current_scale=2, max_scale=3)
         docker.compose.ps.return_value = [web(ports={"80/tcp": [{"HostPort": "8080"}]}), proxy()]
         run(app_lifecycle.start(db, app.id, user.id))
-        docker.compose.up.assert_called_once_with(detach=True)
+        docker.compose.up.assert_called_once_with(detach=True, quiet=True)
         db.refresh(app)
         assert (app.current_scale, json.loads(app.services)[0]["name"]) == (1, "web")
 
@@ -399,12 +412,12 @@ class TestOperations:
         with pytest.raises(RuntimeError, match="proxy"):
             run(app_lifecycle.start(db, app.id, user.id))
         docker.compose.ps.return_value = [web(status="exited"), proxy()]
-        with pytest.raises(RuntimeError, match="is exited"):
+        with pytest.raises(RuntimeError, match="exited"):
             run(app_lifecycle.start(db, app.id, user.id))
 
     def test_scale_restart_and_stop(self, db, user, app, docker):
         run(app_lifecycle.scale(db, app.id, 3, user.id))
-        docker.compose.up.assert_called_once_with(detach=True, scales={"web": 3})
+        docker.compose.up.assert_called_once_with(detach=True, quiet=True, scales={"web": 3})
         run(app_lifecycle.restart(db, app.id, user.id))
         docker.compose.restart.assert_called_once_with()
         run(app_lifecycle.stop(db, app.id, user.id))
@@ -474,7 +487,7 @@ class TestOperations:
         app = make_app(user, services=[{"name": "web", "image": "nginx", "volumes": volumes}])
         docker.compose.ps.return_value = [web(mounts=["/data", "/logs"]), proxy()]
         run(app_lifecycle.start(db, app.id, user.id))
-        docker.compose.up.assert_called_once_with(detach=True)
+        docker.compose.up.assert_called_once_with(detach=True, quiet=True)
         db.expire_all()
         copied = run(app_deployment.copy(db, app.id, user.id))
         assert json.loads(copied.services)[0]["volumes"] == [{"path": "/data"}, {"path": "/logs"}]
@@ -560,6 +573,14 @@ class TestHttp:
         assert call("DELETE", path, headers).status_code == 200
         assert call("GET", path, headers).status_code == 404
 
+    def test_compose_of_an_app_without_creating_it(self, db, user, auth, call, docker):
+        body = {"name": "demo", "services": [{"name": "web", "image": "nginx"}]}
+        content = call("POST", "/apps/compose", auth(user), json=body).json()["content"]
+        assert yaml.safe_load(content) == {"services": {"web": {"image": "nginx", "restart": "unless-stopped"}}}
+        assert call("POST", "/apps/compose", auth(user), json={**body, "services": []}).status_code == 422
+        assert db.query(models.App).count() == 0
+        docker.compose.up.assert_not_called()
+
     def test_other_users_cannot_reach_the_app(self, db, user, make_user, make_app, auth, call, docker):
         path = f"/apps/{make_app(user).id}"
         headers = auth(make_user("otro"))
@@ -574,7 +595,7 @@ class TestHttp:
     def test_scaling_adds_one_replica_up_to_the_maximum(self, db, user, make_app, auth, call, docker):
         app = make_app(user, services=[{"name": "web", "image": "nginx"}], max_scale=2)
         assert call("POST", f"/apps/{app.id}/scale", auth(user)).status_code == 200
-        docker.compose.up.assert_called_once_with(detach=True, scales={"web": 2})
+        docker.compose.up.assert_called_once_with(detach=True, quiet=True, scales={"web": 2})
         assert call("POST", f"/apps/{app.id}/scale", auth(user)).status_code == 409
         docker.compose.up.assert_called_once()
         db.refresh(app)
@@ -585,7 +606,7 @@ class TestHttp:
         docker.compose.ps.return_value = [web(status="exited"), proxy()]
         response = call("POST", f"/apps/{app.id}/start", auth(user))
         assert response.status_code == 422
-        assert "is exited" in response.json()["detail"]
+        assert "(exited)" in response.json()["detail"]
 
     @pytest.mark.parametrize("state,reason", [
         ("approved", "está publicada en el repositorio"), ("pending", "está esperando que la aprueben"),

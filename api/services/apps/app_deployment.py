@@ -18,6 +18,7 @@ from api.schemas.app import App
 from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
 from api.services.apps.app_lifecycle import scale
 from api.services.apps.app_operations import compose_up, one_at_a_time
+from api.services.apps.app_problems import explain
 from api.services.apps.app_queries import decode_app_environment, get_operation_feedback
 from api.services.apps.app_runtime import get_router_dir
 from api.services.apps.app_validation import mounts_host_path, own_volume, validate_app_configuration
@@ -91,7 +92,7 @@ async def _deploy(db, db_app_id, db_app, app, alerts, user_id):
         # 4. Configuración de redes y proxy
         startup_errors = await asyncio.to_thread(check_app_startup, docker, app)
         if startup_errors:
-            raise RuntimeError("Startup check failed: " + " ".join(startup_errors))
+            raise RuntimeError(" ".join(startup_errors))
         proxy_route = await get_router_dir(app.name, docker)
         db_app.hosts = compose['hosts']
 
@@ -118,7 +119,7 @@ async def _deploy(db, db_app_id, db_app, app, alerts, user_id):
         )
 
     except Exception as e:
-        error_message = f"Application deployment failed: {str(e)}"
+        error_message = f"No se pudo desplegar la aplicación. {explain(e)}"
         logger.exception(error_message)
         db.rollback()
 
@@ -264,7 +265,7 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int, keep_pre
 
         startup_errors = await asyncio.to_thread(check_app_startup, docker, app)
         if startup_errors:
-            raise RuntimeError("Startup check failed: " + " ".join(startup_errors))
+            raise RuntimeError(" ".join(startup_errors))
 
         proxy_route = await get_router_dir(new_runtime_name, docker)
         generated_hosts = compose["hosts"]
@@ -319,18 +320,18 @@ async def update(db: Session, app_id: str, app: App, user_id: int, keep_previous
     except Exception as exc:
         db.rollback()
         if should_record_status:
-            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            detail = exc.detail if isinstance(exc, HTTPException) else explain(exc)
             record_startup_status(
                 db,
                 existing_app_id,
                 "error",
-                f"Application update or startup check failed: {detail}",
+                f"No se pudo actualizar la aplicación. {detail}",
             )
         if isinstance(exc, HTTPException):
             raise
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Application update or startup check failed: {exc}",
+            detail=f"No se pudo actualizar la aplicación. {explain(exc)}",
         ) from exc
 
     if existing_app and not app.is_template:

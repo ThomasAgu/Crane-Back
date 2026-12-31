@@ -50,7 +50,7 @@ async def start(db: Session, app_id: str, user_id: int = None):
         app,
     )
     if startup_errors:
-        raise RuntimeError("Startup check failed: " + " ".join(startup_errors))
+        raise RuntimeError(" ".join(startup_errors))
 
     proxy_route = await get_router_dir(app.name, app.docker)
     if not proxy_route.ip:

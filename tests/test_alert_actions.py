@@ -154,7 +154,7 @@ def test_going_back_to_the_minimum_is_saved(db, app, monkeypatch):
     app.current_scale = 2
     db.commit()
     run("deescalate_app", db, app)
-    docker.compose.up.assert_called_once_with(detach=True, scales={"api": 1})
+    docker.compose.up.assert_called_once_with(detach=True, quiet=True, scales={"api": 1})
     db.refresh(app)
     assert (app.current_scale, json.loads(app.services)[0]["name"]) == (1, "api")
 

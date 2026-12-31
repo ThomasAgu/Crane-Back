@@ -10,11 +10,20 @@ from api.services.apps.app_resources import resource_problems
 
 SERVICE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 CONTAINER_PATH_PATTERN = re.compile(r"^/(?:[a-zA-Z0-9._-]+/)*[a-zA-Z0-9._-]+$")
+COMMON_NETWORK = "crane-net"
+MONITORING_NETWORK = "prometheus-net"
 ALLOWED_RESTART_POLICIES = {"unless-stopped", "always", "on-failure", "no"}
 
 
 def _is_root(path: str):
     return path.startswith("/") and not posixpath.normpath(path).strip("/")
+
+
+def service_network_names(service):
+    ''' Networks of a service: the ones it declares or, if it has none, the one that such services share.
+    The network of the monitoring belongs to CRANE '''
+    names = [network.name.replace(" ", "_") for network in service.networks or []]
+    return [name for name in names if name != MONITORING_NETWORK] or [COMMON_NETWORK]
 
 
 def mounts_host_path(path: str):
@@ -86,6 +95,8 @@ def validate_app_configuration(app: App):
             network_name = network.name if hasattr(network, "name") else ""
             if not network_name or not SERVICE_NAME_PATTERN.fullmatch(network_name):
                 errors.append(f"El servicio '{label}' tiene una red con nombre inválido.")
+            if network_name == MONITORING_NETWORK:
+                errors.append(f"La red '{network_name}' del servicio '{label}' es de CRANE: usá otro nombre.")
             if network_name in network_names:
                 errors.append(f"La red '{network_name}' está repetida en el servicio '{label}'.")
             network_names.add(network_name)

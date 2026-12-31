@@ -14,6 +14,8 @@ import api.services.apps.app_deployment as AppDeployment
 import api.services.apps.app_lifecycle as AppLifecycle
 import api.services.apps.app_queries as AppQueries
 import api.services.community.repository_item_service as RepositoryItemService
+from api.services.apps.app_validation import validate_app_configuration
+from api.services.apps.generator_service import portable_compose
 from api.services.monitoring.sse_service import format_sse, get_new_log_lines
 
 appRouter = APIRouter()
@@ -34,6 +36,12 @@ async def create(app: App, db_user=Depends(verify_jwt), db: Session = Depends(ge
 
     app = await AppDeployment.create(db, app, db_user.id)
     return app
+
+
+@appRouter.post("/compose", tags=["Apps"], description="Get the Compose file of an app without creating it", dependencies=[Depends(verify_jwt)])
+async def compose(app: App):
+    validate_app_configuration(app)
+    return {"content": portable_compose(app)}
 
 
 @appRouter.patch("/{app_id}", tags=["Apps"], description="Update an app and return its startup status", response_model_exclude_none=True)

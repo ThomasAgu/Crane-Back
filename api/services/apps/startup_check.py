@@ -1,7 +1,21 @@
 ''' Checks that the containers of an app started with the declared configuration. '''
 import time
+from datetime import datetime, timezone
+
+from api.services.apps.app_problems import stopped_service
+from api.services.apps.app_validation import service_network_names
 
 STARTUP_CHECK_TIMEOUT_SECONDS = 30
+STABLE_AFTER_SECONDS = 3
+
+
+def _just_started(state):
+    ''' A container that fails at once also looks as running for a moment, every time Docker restarts it '''
+    started_at = getattr(state, "started_at", None)
+    if not started_at:
+        return False
+    # Negative if the clocks of Docker and the API differ
+    return 0 <= (datetime.now(timezone.utc) - started_at).total_seconds() < STABLE_AFTER_SECONDS
 
 
 def _matches_compose_network(expected_name, actual_names):
@@ -97,8 +111,12 @@ def check_app_startup(docker_client, app):
                 state_name = state.status if state else "unknown"
                 health = state.health.status if state and state.health else None
                 if state_name != "running":
-                    errors.append(f"Container '{container.name}' is {state_name}.")
+                    errors.append(stopped_service(container, service.name, state_name))
                     waiting = waiting or state_name in {"created", "restarting"}
+                    continue
+                if _just_started(state):
+                    errors.append(stopped_service(container, service.name, "se reinicia"))
+                    waiting = True
                     continue
                 if health == "starting":
                     errors.append(f"Container '{container.name}' healthcheck is starting.")
@@ -112,12 +130,7 @@ def check_app_startup(docker_client, app):
 
                 networks = container.network_settings.networks or {}
                 actual_networks = set(networks)
-                expected_networks = {"crane-net"}
-                expected_networks.update(
-                    network.name.replace(" ", "_")
-                    for network in (service.networks or [])
-                )
-                for network_name in expected_networks:
+                for network_name in service_network_names(service):
                     if not _matches_compose_network(network_name, actual_networks):
                         errors.append(
                             f"Container '{container.name}' is not connected to "
@@ -252,6 +265,6 @@ def check_app_startup(docker_client, app):
 
     if timed_out and final_errors:
         final_errors.append(
-            f"Startup checks did not become ready within {STARTUP_CHECK_TIMEOUT_SECONDS} seconds."
+            f"La aplicación no terminó de iniciar en {STARTUP_CHECK_TIMEOUT_SECONDS} segundos."
         )
     return final_errors

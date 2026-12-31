@@ -37,7 +37,7 @@ class AppStartTests(unittest.IsolatedAsyncioTestCase):
             result = await app_lifecycle.start(db, 1)
 
         compose.build.assert_called_once_with()
-        compose.up.assert_called_once_with(detach=True)
+        compose.up.assert_called_once_with(detach=True, quiet=True)
         update_scrape.assert_called_once_with("app1-1", "172.21.0.6")
         reload_prometheus.assert_called_once_with()
         remove_compose.assert_called_once_with("app1-1")
