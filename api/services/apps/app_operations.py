@@ -40,4 +40,5 @@ def one_at_a_time(operation):
 async def compose_up(docker, **options):
     ''' Start the containers of an app, which can download images. Only a few apps do it at once '''
     async with _deployments:
-        await asyncio.to_thread(docker.compose.up, detach=True, **options)
+        # Quiet, so that the error includes what Docker answered
+        await asyncio.to_thread(docker.compose.up, detach=True, quiet=True, **options)

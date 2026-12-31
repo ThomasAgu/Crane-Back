@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 from api.config.proxy import get_config
 from api.schemas.app import App
-from api.services.apps.app_validation import mounts_host_path, own_volume
+from api.services.apps.app_validation import COMMON_NETWORK, mounts_host_path, own_volume, service_network_names
 from api.config.constants import (TEMP_FILES_PATH, PROMETHEUS_SCRAPE_INTERVAL, TARGET_PORT,
                                   PROMETHEUS_APP_SCRAPES_FILE,
                                   REMOVE_TEMP_FILES, PROMETHEUS_NETWORK_NAME)
@@ -40,8 +40,40 @@ def _literal(value):
 
 def docker_compose_generator(app: App):
     ''' Generate docker-compose.yml file '''
-    from pathlib import Path
-    
+    compose = build_compose(app)
+    path = Path.cwd() / TEMP_FILES_PATH / app.name / "docker-compose.yml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_yaml(compose["yaml"], path)
+    return {**compose, "path": path}
+
+
+def portable_compose(app: App):
+    ''' The Compose file of an app without what CRANE adds, to read it or use it anywhere '''
+    app = app.model_copy(update={"id": 0})
+    [compose] = build_compose(app)["yaml"]
+    own_labels = {service.name: _literal(service.labels or []) for service in app.services}
+    services = {}
+    for name, service in compose["services"].items():
+        if name not in own_labels:
+            continue
+        service = {key: value for key, value in service.items() if key != "labels"}
+        if own_labels[name]:
+            service["labels"] = own_labels[name]
+        if service["networks"] == [COMMON_NETWORK]:
+            del service["networks"]
+        services[name] = service
+    used = {network for service in services.values() for network in service.get("networks", [])}
+    networks = {name: network for name, network in compose["networks"].items() if name in used}
+    document = {"services": services}
+    if networks:
+        document["networks"] = networks
+    if compose.get("configs"):
+        document["configs"] = compose["configs"]
+    return yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+
+
+def build_compose(app: App):
+    ''' What Compose needs to deploy an app, without writing it '''
     app = copy.deepcopy(app)
     proxy = get_config(app.name)
 
@@ -52,9 +84,6 @@ def docker_compose_generator(app: App):
         "crane_service": "application",
     })
 
-    # Carpeta base para esta aplicación en particular
-    app_dir = Path.cwd() / TEMP_FILES_PATH / app.name
-
     yaml_obj = [
         {
             "networks": {
@@ -62,7 +91,7 @@ def docker_compose_generator(app: App):
                     "name": PROMETHEUS_NETWORK_NAME,
                     "external": True,
                 },
-                "crane-net": {}
+                COMMON_NETWORK: {}
             },
             'services': {
                 proxy['name']: {
@@ -111,16 +140,14 @@ def docker_compose_generator(app: App):
                     })
 
         # 3. Mapeo de Redes
-        networks_raw = srv_dict.pop('networks', [])
-        service_networks = []
-        for net in networks_raw:
-            net_name = net['name'].replace(" ", "_")
-            service_networks.append(net_name)
-            if net_name not in yaml_obj[0]['networks']:
-                yaml_obj[0]['networks'][net_name] = {"driver": "bridge"}
-
-        if "crane-net" not in service_networks:
-            service_networks.append("crane-net")
+        srv_dict.pop('networks', None)
+        service_networks = service_network_names(service)
+        proxy_networks = yaml_obj[0]['services'][proxy['name']]['networks']
+        for net_name in service_networks:
+            yaml_obj[0]['networks'].setdefault(net_name, {"driver": "bridge"})
+            # Traefik entra a todas las redes para llegar a los servicios, que entre ellos siguen separados
+            if net_name not in proxy_networks:
+                proxy_networks.append(net_name)
 
         # 4. Etiquetas (Labels) de Traefik
         labels = srv_dict.get('labels', [])
@@ -141,9 +168,10 @@ def docker_compose_generator(app: App):
                 f"crane_service={name}",
             ],
             'restart': restart_policy,
-            # Le asignamos la carpeta /app como espacio de ejecución para Node
-            'working_dir': '/app' 
         }
+        if service_configs or any(volume.split(":")[-1].startswith("/app") for volume in service_volumes):
+            # Ahí están sus archivos. Las demás imágenes usan su propia carpeta de trabajo
+            docker_service_config['working_dir'] = '/app'
 
         # Soporte nativo para el command ("node index.js")
         if srv_dict.get('command'):
@@ -158,8 +186,10 @@ def docker_compose_generator(app: App):
         if service_configs:
             docker_service_config['configs'] = service_configs
 
-        if srv_dict.get('environment'):
-            docker_service_config['environment'] = srv_dict['environment']
+        # Las variables de la aplicación son para todos sus servicios; las propias tienen prioridad
+        environment = {**(app.environment or {}), **(srv_dict.get('environment') or {})}
+        if environment:
+            docker_service_config['environment'] = environment
 
         if srv_dict.get('resources') and srv_dict['resources'].get('limits'):
             limits = srv_dict['resources']['limits']
@@ -171,14 +201,8 @@ def docker_compose_generator(app: App):
 
     yaml_obj = _literal(yaml_obj)
 
-    # Guardar el compose definitivo en disco
-    path = app_dir / "docker-compose.yml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_yaml(yaml_obj, path)
-
     return {
         "hosts": app_hosts,
-        "path": path,
         "yaml": yaml_obj
     }
 

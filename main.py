@@ -1,9 +1,12 @@
 ''' Main application file '''
 import asyncio
 import json
+import logging
 from logging.config import dictConfig
 from dotenv import load_dotenv
 from fastapi import FastAPI, APIRouter
+from fastapi.responses import JSONResponse
+from python_on_whales.exceptions import DockerException
 from api.config.logger import LogConfig
 from api.clients.docker_client import docker_running
 from api.routes.auth_routes import authRouter
@@ -31,6 +34,7 @@ from api.config.constants import (
     OPA_ALERT_RULES_CONFIG_FILE,
 )
 from api.clients.opa_client import update_or_create_opa_data
+from api.services.apps.app_problems import explain
 from api.services.permissions.policy_update_service import (
     update_opa_policies_from_db,
     update_or_create_roles_and_permissions_in_db,
@@ -118,6 +122,13 @@ async def startup_event():
         trigger_prometheus_reload()
     finally:
         db.close()
+
+@app.exception_handler(DockerException)
+async def docker_failed(_request, error):
+    ''' Explain the failures of Docker that nobody handled '''
+    logging.getLogger("api-log").error("Docker failed: %s", error)
+    return JSONResponse(status_code=500, content={"detail": explain(error)})
+
 
 router = APIRouter()
 

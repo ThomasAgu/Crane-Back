@@ -6,7 +6,7 @@ import yaml
 
 from api.schemas.app import App, Service
 from api.services.apps import generator_service
-from api.services.apps.generator_service import docker_compose_generator
+from api.services.apps.generator_service import docker_compose_generator, portable_compose
 
 
 def generate(*services, **values):
@@ -28,7 +28,6 @@ def test_minimal_service():
             "crane_service=web",
         ],
         "restart": "unless-stopped",
-        "working_dir": "/app",
     }
     assert compose["networks"] == {
         "prometheus-net": {"name": "crane-prometheus-net", "external": True},
@@ -188,3 +187,62 @@ def test_compose_files_are_only_removed_when_configured(monkeypatch):
     monkeypatch.setattr(generator_service, "REMOVE_TEMP_FILES", True)
     assert generator_service.docker_compose_remove("demo-7") == "App removed"
     assert not path.parent.exists()
+
+
+def test_each_service_only_joins_the_networks_it_declares():
+    compose = generate(
+        {"name": "web", "image": "nginx", "networks": [{"name": "publica"}]},
+        {"name": "api", "image": "node", "networks": [{"name": "publica"}, {"name": "privada"}]},
+        {"name": "db", "image": "postgres", "networks": [{"name": "privada"}]},
+        {"name": "suelto", "image": "redis"},
+    )["yaml"][0]
+    networks = {name: service["networks"] for name, service in compose["services"].items()}
+    assert networks == {
+        "web": ["publica"], "api": ["publica", "privada"], "db": ["privada"], "suelto": ["crane-net"],
+        "traefik-proxy": ["crane-net", "prometheus-net", "publica", "privada"],
+    }
+
+
+def test_the_monitoring_network_is_never_joined():
+    services = generate({"name": "web", "image": "nginx", "networks": [{"name": "prometheus-net"}]})["yaml"][0]["services"]
+    assert services["web"]["networks"] == ["crane-net"]
+
+
+def test_the_variables_of_the_app_reach_its_services():
+    services = generate(
+        {"name": "web", "image": "nginx", "environment": {"MODO": "propio"}}, {"name": "db", "image": "mysql"},
+        environment={"MODO": "general", "REGION": "ar"},
+    )["yaml"][0]["services"]
+    assert services["web"]["environment"] == {"MODO": "propio", "REGION": "ar"}
+    assert services["db"]["environment"] == {"MODO": "general", "REGION": "ar"}
+
+
+@pytest.mark.parametrize("values,folder", [
+    ({}, None), ({"volumes": [{"path": "/var/www/html"}]}, None),
+    ({"volumes": [{"path": "/app"}]}, "/app"), ({"startup_scripts": [{"name": "a.js", "content": "x"}]}, "/app"),
+])
+def test_only_images_with_files_in_app_work_there(values, folder):
+    service = generate({"name": "web", "image": "wordpress", **values})["yaml"][0]["services"]["web"]
+    assert service.get("working_dir") == folder
+
+
+def test_the_portable_file_only_has_what_the_user_drew():
+    app = App(name="demo", services=[
+        Service(name="web", image="nginx", ports=["8080:80"], networks=[{"name": "red"}], labels=["equipo=a"]),
+        Service(name="db", image="mysql", environment={"CLAVE": "a$b"}, volumes=[{"path": "/var/lib/mysql"}]),
+    ])
+    assert yaml.safe_load(portable_compose(app)) == {
+        "services": {
+            "web": {
+                "image": "nginx", "networks": ["red"], "restart": "unless-stopped", "ports": ["127.0.0.1:8080:80"],
+                "labels": ["equipo=a"],
+            },
+            "db": {
+                "image": "mysql", "restart": "unless-stopped", "volumes": ["/var/lib/mysql"],
+                "environment": {"CLAVE": "a$$b"},
+            },
+        },
+        "networks": {"red": {"driver": "bridge"}},
+    }
+    script = Service(name="api", image="node", startup_scripts=[{"name": "a.js", "content": "x"}])
+    assert list(yaml.safe_load(portable_compose(App(name="demo", services=[script])))["configs"]) == ["api-script-0"]

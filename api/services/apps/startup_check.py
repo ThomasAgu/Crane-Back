@@ -1,6 +1,9 @@
 ''' Checks that the containers of an app started with the declared configuration. '''
 import time
 
+from api.services.apps.app_problems import stopped_service
+from api.services.apps.app_validation import service_network_names
+
 STARTUP_CHECK_TIMEOUT_SECONDS = 30
 
 
@@ -97,7 +100,7 @@ def check_app_startup(docker_client, app):
                 state_name = state.status if state else "unknown"
                 health = state.health.status if state and state.health else None
                 if state_name != "running":
-                    errors.append(f"Container '{container.name}' is {state_name}.")
+                    errors.append(stopped_service(container, service.name, state_name))
                     waiting = waiting or state_name in {"created", "restarting"}
                     continue
                 if health == "starting":
@@ -112,12 +115,7 @@ def check_app_startup(docker_client, app):
 
                 networks = container.network_settings.networks or {}
                 actual_networks = set(networks)
-                expected_networks = {"crane-net"}
-                expected_networks.update(
-                    network.name.replace(" ", "_")
-                    for network in (service.networks or [])
-                )
-                for network_name in expected_networks:
+                for network_name in service_network_names(service):
                     if not _matches_compose_network(network_name, actual_networks):
                         errors.append(
                             f"Container '{container.name}' is not connected to "
@@ -252,6 +250,6 @@ def check_app_startup(docker_client, app):
 
     if timed_out and final_errors:
         final_errors.append(
-            f"Startup checks did not become ready within {STARTUP_CHECK_TIMEOUT_SECONDS} seconds."
+            f"La aplicación no terminó de iniciar en {STARTUP_CHECK_TIMEOUT_SECONDS} segundos."
         )
     return final_errors

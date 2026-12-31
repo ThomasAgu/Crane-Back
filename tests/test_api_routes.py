@@ -284,6 +284,22 @@ class TestDockerHub:
             hub(handler)
             assert self.run() == ([], {})
 
+    @pytest.mark.parametrize("image,path", [
+        ("mysql", "library/mysql/tags/latest"), ("mysql:8.4", "library/mysql/tags/8.4"),
+        ("grafana/grafana:11.1.0", "grafana/grafana/tags/11.1.0"),
+    ])
+    def test_checks_that_a_version_exists(self, hub, image, path):
+        requested = []
+        for status, exists in ((200, True), (404, False)):
+            hub(lambda request, status=status: requested.append(request.url.path) or httpx.Response(status, json={}))
+            assert asyncio.run(docker_hub_service.get_image_details(image))["exists"] is exists
+        assert set(requested) == {f"/v2/repositories/{path}"}
+
+    @pytest.mark.parametrize("image", ["ghcr.io/a/b", "localhost/a", "a@sha256:1", "a/b/c", "../otra", "a b"])
+    def test_other_registries_are_not_checked(self, hub, image):
+        hub(lambda _: pytest.fail("no tiene que consultar"))
+        assert asyncio.run(docker_hub_service.get_image_details(image)) == {"exists": None}
+
     def test_empty_searches_do_not_call_docker_hub(self):
         assert asyncio.run(docker_hub_service.search_docker_images(" ")) == []
         assert asyncio.run(docker_hub_service.get_image_details("")) == {}

@@ -95,7 +95,7 @@ class TestIsolate:
     def test_starting_it_connects_it_again(self, db, app, engine, docker, networks, options):  # noqa: F811
         engine.container.list.return_value = [container("web", *networks, status="exited")]
         run(app_lifecycle.start(db, app.id, app.user_id))
-        docker.compose.up.assert_called_once_with(detach=True, **options)
+        docker.compose.up.assert_called_once_with(detach=True, quiet=True, **options)
 
     @pytest.mark.parametrize("containers,status", [
         ([container("web")], "Isolated"), ([container("web", "crane-net")], "Running"),
