@@ -10,6 +10,7 @@ from starlette import status
 
 import api.db.crud.app_crud as AppCrud
 import api.db.crud.app_log_message_crud as AppLogMessageCrud
+import api.db.crud.app_version_crud as AppVersionCrud
 import api.services.alerts.alert_service as AlertService
 from api.clients.docker_client import get_docker_client
 from api.db import models
@@ -209,7 +210,7 @@ async def copy(db: Session, app_id: int, user_id: int):
     return app_copy
 
 
-async def _update_app(db: Session, app_id: str, app: App, user_id: int):
+async def _update_app(db: Session, app_id: str, app: App, user_id: int, keep_previous: bool):
     ''' Update app on db and docker compose '''
     validate_app_configuration(app)
     if app.alerts:
@@ -233,6 +234,8 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
                 detail="App with this name already exists",
             )
 
+    previous = AppVersionCrud.configuration(db_app)
+    previous_worked = any(message.status == "success" for message in AppLogMessageCrud.get_by_app_id(db, db_app.id))
     old_runtime_name = f"{db_app.name}-{db_app.id}"
     new_runtime_name = f"{app.name}-{db_app.id}"
     was_deployed = not db_app.is_template
@@ -291,6 +294,9 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
     db_app.is_template = app.is_template
     db_app.is_uploaded = app.is_uploaded
     AppCrud.update(db, db_app)
+    if keep_previous and was_deployed and will_be_deployed and previous_worked:
+        if previous != AppVersionCrud.configuration(db_app):
+            AppVersionCrud.save(db, db_app.id, previous)
 
     if will_be_deployed and "alerts" in app.model_fields_set:
         await sync_alerts_to_prometheus(db)
@@ -300,7 +306,7 @@ async def _update_app(db: Session, app_id: str, app: App, user_id: int):
 
 
 @one_at_a_time
-async def update(db: Session, app_id: str, app: App, user_id: int):
+async def update(db: Session, app_id: str, app: App, user_id: int, keep_previous: bool = True):
     existing_app = AppCrud.get_by_id(db, app_id, user_id)
     existing_app_id = existing_app.id if existing_app else None
     was_application = bool(existing_app and not existing_app.is_template)
@@ -309,7 +315,7 @@ async def update(db: Session, app_id: str, app: App, user_id: int):
     )
 
     try:
-        result = await _update_app(db, app_id, app, user_id)
+        result = await _update_app(db, app_id, app, user_id, keep_previous)
     except Exception as exc:
         db.rollback()
         if should_record_status:

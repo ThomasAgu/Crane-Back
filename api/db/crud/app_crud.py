@@ -98,6 +98,12 @@ def set_force_stop(db: Session, app_id: int, force_stop: bool):
         db.commit()
 
 
+def set_services(db: Session, app_id: int, services: list):
+    ''' Save the services of an app '''
+    get_by_id(db, app_id).services = json.dumps(services)
+    db.commit()
+
+
 def set_current_scale(db: Session, app_id: int, current_scale: int):
     ''' Record how many replicas the app has '''
     get_by_id(db, app_id).current_scale = current_scale

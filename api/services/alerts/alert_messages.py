@@ -10,7 +10,10 @@ from api.db.schemas import NotificationCreate
 logger = logging.getLogger("api-log")
 
 
-def _write(app, event, problem):
+def _write(app, event, problem, outcome):
+    if outcome:
+        change = 'se activó' if event.status == 'firing' else 'se resolvió'
+        return f"CRANE actuó sobre '{app.name}'", f"La alerta '{event.name}' {change}. {outcome}"
     if problem:
         return (
             f"No se pudo actuar sobre '{app.name}'",
@@ -22,8 +25,8 @@ def _write(app, event, problem):
     return title, f"{description} {event.summary}" if fired and event.summary else description
 
 
-async def _send(db, users, app, event, problem=None):
-    title, description = _write(app, event, problem)
+async def _send(db, users, app, event, problem=None, outcome=None):
+    title, description = _write(app, event, problem, outcome)
     emails = [user.email for user in users if user.email]
     for user_id in [user.id for user in users]:
         NotificationCrud.create(db, NotificationCreate(user_id=user_id, name=title, description=description))
@@ -37,8 +40,8 @@ async def _send(db, users, app, event, problem=None):
             logger.exception("Could not send the email about alert %s of app %s", event.name, app.id)
 
 
-async def notify_owner(db, app, event, problem=None):
-    await _send(db, [app.user] if app.user else [], app, event, problem)
+async def notify_owner(db, app, event, problem=None, outcome=None):
+    await _send(db, [app.user] if app.user else [], app, event, problem, outcome)
 
 
 async def notify_admins(db, app, event):

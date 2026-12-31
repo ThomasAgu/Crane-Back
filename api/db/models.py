@@ -106,11 +106,22 @@ class App(Base):
         cascade="all, delete-orphan"
     )
 
+    previous_version = relationship("AppVersion", uselist=False, cascade="all, delete-orphan")
+
     startup_log = relationship(
         "AppLogMessage",
         back_populates="app",
         cascade="all, delete-orphan",
     )
+
+
+class AppVersion(Base):
+    ''' The configuration an app had before its last change, if it worked '''
+    __tablename__ = "app_versions"
+
+    app_id = Column(Integer, ForeignKey("apps.id"), primary_key=True)
+    configuration = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
 
 class LastAppId(Base):

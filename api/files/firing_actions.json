@@ -2,8 +2,11 @@
   { "name": "start_app", "description": "Iniciar la aplicación" },
   { "name": "restart_app", "description": "Reiniciar la aplicación" },
   { "name": "stop_app", "description": "Detener la aplicación" },
+  { "name": "rollback_app", "description": "Volver a la última versión que funcionó" },
   { "name": "scale_app", "description": "Sumar una réplica, hasta el máximo" },
   { "name": "deescalate_app", "description": "Volver a la cantidad mínima de réplicas" },
+  { "name": "increase_resources", "description": "Subir CPU y memoria, hasta el máximo" },
+  { "name": "isolate_app", "description": "Aislar la aplicación de la red" },
   { "name": "notify_owner", "description": "Avisar al dueño de la aplicación" },
   { "name": "notify_admins", "description": "Avisar a los administradores" },
   { "name": "do_nothing", "description": "No hacer nada" }

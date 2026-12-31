@@ -1,7 +1,10 @@
 from sqlalchemy.orm import Session
 from api.db import models
 
-REPLACED_ACTIONS = {"send_email": "notify_owner", "notify_admin": "notify_admins"}
+REPLACED_ACTIONS = {
+    "send_email": "notify_owner", "notify_admin": "notify_admins",
+    "increase_cpu_limit": "increase_resources", "increase_memory_limit": "increase_resources",
+}
 
 
 def get_all(db: Session, skip: int = 0, limit: int = 100):

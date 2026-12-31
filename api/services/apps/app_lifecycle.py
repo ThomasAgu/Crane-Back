@@ -10,7 +10,7 @@ import api.db.crud.app_crud as AppCrud
 from api.services.alerts.prometheus_sync_service import sync_alerts_to_prometheus, trigger_prometheus_reload
 from api.services.apps.app_operations import compose_up, exclusive, one_at_a_time
 from api.services.apps.app_queries import get_app_with_docker, get_apps_with_docker
-from api.services.apps.app_runtime import get_router_dir, has_containers
+from api.services.apps.app_runtime import get_router_dir, has_containers, is_isolated, lost_its_networks
 from api.services.apps.app_validation import fixed_port_problem
 from api.services.apps.generator_service import (
     docker_compose_remove,
@@ -37,10 +37,13 @@ async def start(db: Session, app_id: str, user_id: int = None):
         # Before this was checked, a failed attempt to scale could leave a number of replicas that never existed
         app.current_scale = 1
         AppCrud.set_current_scale(db, app.id, 1)
+    options = {}
     if (app.current_scale or 1) > 1:
-        await compose_up(app.docker, scales={service.name: app.current_scale for service in app.services})
-    else:
-        await compose_up(app.docker)
+        options["scales"] = {service.name: app.current_scale for service in app.services}
+    if await asyncio.to_thread(lost_its_networks, app.id):
+        # Compose starts a stopped container again without its networks
+        options["force_recreate"] = True
+    await compose_up(app.docker, **options)
     startup_errors = await asyncio.to_thread(
         check_app_startup,
         app.docker,
@@ -83,6 +86,12 @@ async def add_replica(db: Session, app):
         count = (app.current_scale or 1) + 1
         if app.max_scale is not None and count > app.max_scale:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="La aplicación ya tiene su máximo de réplicas.")
+
+        if await asyncio.to_thread(is_isolated, app.id):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="La aplicación está aislada de la red. Reconectala antes de escalarla.",
+            )
 
         result = await scale(db, app.id, count, app.user_id)
         app.current_scale = count

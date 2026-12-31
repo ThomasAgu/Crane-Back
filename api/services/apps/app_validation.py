@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from starlette import status
 
 from api.schemas.app import App
+from api.services.apps.app_resources import resource_problems
 
 SERVICE_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 CONTAINER_PATH_PATTERN = re.compile(r"^/(?:[a-zA-Z0-9._-]+/)*[a-zA-Z0-9._-]+$")
@@ -89,6 +90,7 @@ def validate_app_configuration(app: App):
                 errors.append(f"La red '{network_name}' está repetida en el servicio '{label}'.")
             network_names.add(network_name)
 
+    errors.extend(resource_problems(app.services))
     if (app.current_scale or 1) > 1 and (problem := fixed_port_problem(app.services)):
         errors.append(problem)
     if app.min_scale is not None and app.current_scale is not None and app.min_scale > app.current_scale:

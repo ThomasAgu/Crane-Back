@@ -30,6 +30,7 @@ class AppStartTests(unittest.IsolatedAsyncioTestCase):
             patch.object(app_lifecycle, "prometheus_scrape_generator") as update_scrape,
             patch.object(app_lifecycle, "trigger_prometheus_reload") as reload_prometheus,
             patch.object(app_lifecycle, "replace_inherited_folders"),
+            patch.object(app_lifecycle, "lost_its_networks", return_value=False),
             patch.object(app_lifecycle, "docker_compose_remove") as remove_compose,
             patch.object(app_lifecycle.AppCrud, "set_force_stop") as set_force_stop,
         ):

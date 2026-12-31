@@ -137,12 +137,22 @@ de las alertas globales están en `api/files/rules/policy/alert.json`.
 | Acción | Efecto |
 |---|---|
 | `start_app`, `restart_app` y `stop_app` | Inician, reinician y detienen la aplicación. |
+| `rollback_app` | Vuelve a la última configuración que funcionó. |
 | `scale_app` | Suma una réplica, hasta el máximo de la aplicación. |
 | `deescalate_app` | Vuelve a la cantidad mínima de réplicas. |
+| `increase_resources` | Sube la CPU y la memoria un 50 %, sin reiniciar y hasta el máximo de cada servicio. |
+| `isolate_app` | Deja la aplicación en marcha pero sin red. |
 | `notify_owner` y `notify_admins` | Avisan con una notificación y, si hay una cuenta configurada, por email. |
 | `do_nothing` | Solo deja la alerta en el historial. |
 
-Si la aplicación no permite el cambio, por ejemplo sumar una réplica con un puerto fijo, se le avisa a su dueño.
+- **Volver a la versión anterior:** al editar una aplicación se guarda la configuración que tenía, si funcionaba.
+  Se guarda una sola, así que no se puede volver dos veces seguidas. No cambia los datos ni las alertas.
+- **Subir recursos:** cada servicio define sus límites en `resources.limits` y hasta dónde pueden subir en
+  `resources.max`. No bajan solos: se cambian al editar la aplicación.
+- **Aislar:** al iniciar la aplicación se vuelven a crear sus contenedores con sus redes. Los volúmenes se conservan,
+  pero los logs anteriores no: revísalos antes de reconectarla.
+
+Las tres le avisan al dueño qué cambió. Si la aplicación no permite el cambio, por ejemplo sumar una réplica con un puerto fijo, se le avisa a su dueño.
 
 Una acción nueva se define en `api/services/alerts/alert_actions.py`, se agrega a `ACTIONS` y se declara en
 `api/files/firing_actions.json`.
